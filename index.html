@@ -1,0 +1,2925 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🧾 Scan Nota Pengeluaran</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Tesseract.js v5 (OCR lokal ind+eng) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <!-- SheetJS (Baca & Tulis Excel .xlsx / .xls / .csv) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: {
+              DEFAULT: '#1F4E78',
+              dark: '#163856',
+              light: '#EBF3FA',
+              accent: '#2B6CB0'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #0f172a; }
+    .tab-btn.active {
+      border-bottom: 3px solid #1F4E78;
+      color: #1F4E78;
+      font-weight: 600;
+      background-color: #f1f5f9;
+    }
+    .subtab-btn.active {
+      background-color: #1F4E78;
+      color: #ffffff;
+    }
+    /* Custom scrollbar untuk tabel 17 kolom */
+    .table-wrap::-webkit-scrollbar { height: 8px; width: 8px; }
+    .table-wrap::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 6px; }
+    .table-wrap::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 6px; }
+    .table-wrap::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Toast / Message Box (Pengganti alert/confirm) -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md w-full px-4 sm:px-0 pointer-events-none"></div>
+
+  <!-- Modal Konfirmasi Kustom -->
+  <div id="confirmModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-slate-200">
+      <h3 id="confirmTitle" class="text-lg font-bold text-slate-900 mb-2">Konfirmasi</h3>
+      <p id="confirmDesc" class="text-sm text-slate-600 mb-6"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirmCancel" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 transition">Batal</button>
+        <button id="confirmOk" class="px-4 py-2 rounded-xl text-sm font-medium text-white bg-red-600 hover:bg-red-700 transition">Ya, Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header Utama (app.py) -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
+    <div class="max-w-[1200px] mx-auto px-3 sm:px-6 pt-4 pb-0">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3">
+        <div>
+          <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <span>🧾</span><span>Scan Nota Pengeluaran</span>
+          </h1>
+          <p class="text-xs sm:text-sm text-slate-500 mt-1">
+            Foto / upload nota + bukti transfer → data terisi otomatis → cek → simpan ke Excel, CSV, SQLite/Lokal, Google Sheets.
+          </p>
+        </div>
+        <div class="flex items-center gap-2 self-start sm:self-center">
+          <span id="badgeStats" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-brand-light text-brand border border-blue-200">
+            0 Nota • 0 Referensi
+          </span>
+        </div>
+      </div>
+
+      <!-- 4 Tab Utama (app.py) -->
+      <nav class="flex overflow-x-auto no-scrollbar -mb-px gap-1" aria-label="Tabs">
+        <button onclick="switchMainTab('scan')" id="tabBtn-scan" class="tab-btn active whitespace-nowrap px-4 py-2.5 text-sm rounded-t-lg text-slate-600 hover:text-brand transition">
+          1️⃣ Scan Nota
+        </button>
+        <button onclick="switchMainTab('data')" id="tabBtn-data" class="tab-btn whitespace-nowrap px-4 py-2.5 text-sm rounded-t-lg text-slate-600 hover:text-brand transition">
+          2️⃣ Data Tersimpan
+        </button>
+        <button onclick="switchMainTab('ref')" id="tabBtn-ref" class="tab-btn whitespace-nowrap px-4 py-2.5 text-sm rounded-t-lg text-slate-600 hover:text-brand transition">
+          3️⃣ File Referensi
+        </button>
+        <button onclick="switchMainTab('export')" id="tabBtn-export" class="tab-btn whitespace-nowrap px-4 py-2.5 text-sm rounded-t-lg text-slate-600 hover:text-brand transition">
+          4️⃣ Ekspor / Google Sheets
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Konten Utama -->
+  <main class="flex-1 max-w-[1200px] w-full mx-auto px-3 sm:px-6 py-5">
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: SCAN NOTA                                                      -->
+    <!-- ===================================================================== -->
+    <section id="tab-scan" class="space-y-5">
+      <!-- Info banner jika belum ada referensi proyek -->
+      <div id="noRefBanner" class="hidden bg-sky-50 border border-sky-200 text-sky-900 px-4 py-3 rounded-xl text-sm flex items-start gap-3">
+        <span class="text-lg leading-none mt-0.5">ℹ️</span>
+        <div>
+          Belum ada file referensi pekerjaan. Buka tab
+          <button type="button" onclick="switchMainTab('ref')" class="font-bold underline hover:text-brand">3️⃣ File Referensi</button>
+          supaya nama proyek di bukti transfer bisa dicocokkan otomatis.
+        </div>
+      </div>
+
+      <!-- Opsi Mesin OCR (Lokal Tesseract vs Opsional Gemini Flash) -->
+      <details class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs">
+        <summary class="text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer select-none flex items-center justify-between">
+          <span>⚙️ Pengaturan Mesin Pembaca OCR (Default: Tesseract.js Offline Lokal ind+eng)</span>
+          <span id="ocrEngineBadge" class="text-xs font-normal px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">Lokal (Tesseract.js)</span>
+        </summary>
+        <div class="mt-3 pt-3 border-t border-slate-100 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Mode Mesin Pembaca</label>
+            <select id="ocrEngineSelect" onchange="updateEngineBadge()" class="w-full rounded-lg border border-slate-300 px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-brand">
+              <option value="local">Tesseract.js Lokal (Gratis, Tanpa API Key)</option>
+              <option value="gemini">Gemini Flash API + Fallback Lokal</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Gemini API Key (Opsional)</label>
+            <input type="password" id="geminiApiKey" placeholder="AIzaSy..." class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-700 mb-1">Model Gemini</label>
+            <input type="text" id="geminiModel" value="gemini-2.5-flash" class="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand" />
+          </div>
+        </div>
+      </details>
+
+      <!-- Dua Kolom Upload / Kamera (c1, c2 di app.py) -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <!-- Kolom 1: Nota / Invoice -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col">
+          <h2 class="text-lg font-bold text-slate-900">Nota / Invoice</h2>
+          <p class="text-xs text-slate-500 mt-0.5 mb-3">Dari sini diambil: nama PT/CV, nama barang/jasa, harga, tanggal beli.</p>
+
+          <!-- Sub-tabs: Upload vs Kamera -->
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 mb-3 self-start">
+            <button type="button" id="subBtn-nota-up" onclick="switchInputMode('nota', 'up')" class="subtab-btn active px-3 py-1.5 rounded-lg text-xs font-medium transition">
+              📁 Upload file
+            </button>
+            <button type="button" id="subBtn-nota-cam" onclick="switchInputMode('nota', 'cam')" class="subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 transition">
+              📷 Foto dengan kamera
+            </button>
+          </div>
+
+          <!-- Panel Upload Nota -->
+          <div id="panel-nota-up" class="flex-1 flex flex-col">
+            <label for="fileInput-nota" class="border-2 border-dashed border-slate-300 hover:border-brand rounded-xl p-5 text-center cursor-pointer transition bg-slate-50/70 hover:bg-brand-light/30 flex flex-col items-center justify-center min-h-[140px]">
+              <span class="text-2xl mb-1">📄</span>
+              <span class="text-sm font-medium text-slate-700">Klik untuk pilih foto nota atau tempel (Ctrl+V)</span>
+              <span class="text-xs text-slate-400 mt-1">JPG, JPEG, PNG, WEBP, BMP</span>
+              <input id="fileInput-nota" type="file" accept=".jpg,.jpeg,.png,.webp,.bmp,image/*" class="hidden" onchange="handleFileUpload('nota', this)" />
+            </label>
+          </div>
+
+          <!-- Panel Kamera Nota -->
+          <div id="panel-nota-cam" class="hidden flex-1 flex-col gap-2">
+            <div class="relative bg-slate-900 rounded-xl overflow-hidden aspect-4/3 flex items-center justify-center">
+              <video id="video-nota" autoplay playsinline class="w-full h-full object-cover"></video>
+              <div id="camPlaceholder-nota" class="absolute inset-0 flex flex-col items-center justify-center text-slate-300 text-xs p-4 text-center">
+                <span>Kamera belum aktif</span>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="startCamera('nota')" class="px-3 py-2 rounded-xl text-xs font-medium bg-slate-200 hover:bg-slate-300 text-slate-800 transition">
+                🎥 Nyalakan Kamera
+              </button>
+              <button type="button" onclick="captureCamera('nota')" class="px-3 py-2 rounded-xl text-xs font-medium bg-brand hover:bg-brand-dark text-white transition">
+                📸 Ambil Foto Nota
+              </button>
+              <label class="px-3 py-2 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer transition">
+                📱 Kamera HP Native
+                <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFileUpload('nota', this)" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Preview Gambar Nota -->
+          <div id="previewWrap-nota" class="hidden mt-3 pt-3 border-t border-slate-100">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-xs font-medium text-emerald-700">✓ Gambar Nota siap dibaca</span>
+              <button type="button" onclick="clearImage('nota')" class="text-xs text-red-600 hover:underline">Hapus</button>
+            </div>
+            <img id="previewImg-nota" alt="Pratinjau Nota" class="w-full max-w-[280px] rounded-xl border border-slate-200 shadow-2xs object-contain max-h-60" />
+          </div>
+        </div>
+
+        <!-- Kolom 2: Bukti Transfer -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col">
+          <h2 class="text-lg font-bold text-slate-900">Bukti Transfer</h2>
+          <p class="text-xs text-slate-500 mt-0.5 mb-3">Dari sini diambil: tanggal bayar, nominal, nama proyek (berita/catatan).</p>
+
+          <!-- Sub-tabs: Upload vs Kamera -->
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 mb-3 self-start">
+            <button type="button" id="subBtn-tf-up" onclick="switchInputMode('tf', 'up')" class="subtab-btn active px-3 py-1.5 rounded-lg text-xs font-medium transition">
+              📁 Upload file
+            </button>
+            <button type="button" id="subBtn-tf-cam" onclick="switchInputMode('tf', 'cam')" class="subtab-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 transition">
+              📷 Foto dengan kamera
+            </button>
+          </div>
+
+          <!-- Panel Upload Bukti Transfer -->
+          <div id="panel-tf-up" class="flex-1 flex flex-col">
+            <label for="fileInput-tf" class="border-2 border-dashed border-slate-300 hover:border-brand rounded-xl p-5 text-center cursor-pointer transition bg-slate-50/70 hover:bg-brand-light/30 flex flex-col items-center justify-center min-h-[140px]">
+              <span class="text-2xl mb-1">💸</span>
+              <span class="text-sm font-medium text-slate-700">Klik untuk pilih foto bukti transfer</span>
+              <span class="text-xs text-slate-400 mt-1">JPG, JPEG, PNG, WEBP, BMP</span>
+              <input id="fileInput-tf" type="file" accept=".jpg,.jpeg,.png,.webp,.bmp,image/*" class="hidden" onchange="handleFileUpload('tf', this)" />
+            </label>
+          </div>
+
+          <!-- Panel Kamera Bukti Transfer -->
+          <div id="panel-tf-cam" class="hidden flex-1 flex-col gap-2">
+            <div class="relative bg-slate-900 rounded-xl overflow-hidden aspect-4/3 flex items-center justify-center">
+              <video id="video-tf" autoplay playsinline class="w-full h-full object-cover"></video>
+              <div id="camPlaceholder-tf" class="absolute inset-0 flex flex-col items-center justify-center text-slate-300 text-xs p-4 text-center">
+                <span>Kamera belum aktif</span>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="startCamera('tf')" class="px-3 py-2 rounded-xl text-xs font-medium bg-slate-200 hover:bg-slate-300 text-slate-800 transition">
+                🎥 Nyalakan Kamera
+              </button>
+              <button type="button" onclick="captureCamera('tf')" class="px-3 py-2 rounded-xl text-xs font-medium bg-brand hover:bg-brand-dark text-white transition">
+                📸 Ambil Foto Transfer
+              </button>
+              <label class="px-3 py-2 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer transition">
+                📱 Kamera HP Native
+                <input type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFileUpload('tf', this)" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Preview Gambar Bukti Transfer -->
+          <div id="previewWrap-tf" class="hidden mt-3 pt-3 border-t border-slate-100">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-xs font-medium text-emerald-700">✓ Gambar Bukti Transfer siap dibaca</span>
+              <button type="button" onclick="clearImage('tf')" class="text-xs text-red-600 hover:underline">Hapus</button>
+            </div>
+            <img id="previewImg-tf" alt="Pratinjau Transfer" class="w-full max-w-[280px] rounded-xl border border-slate-200 shadow-2xs object-contain max-h-60" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Tombol Utama OCR & Input Manual Cepat -->
+      <div class="flex flex-wrap items-center gap-3">
+        <button id="btnRunOcr" type="button" onclick="runOcrScan()" disabled
+          class="px-5 py-3 rounded-xl font-semibold text-sm text-white bg-brand hover:bg-brand-dark disabled:bg-slate-300 disabled:cursor-not-allowed shadow-sm transition flex items-center gap-2">
+          <span>🔍 Baca otomatis (OCR)</span>
+        </button>
+        <button type="button" onclick="openEmptyScanForm()"
+          class="px-4 py-3 rounded-xl font-medium text-sm text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 transition">
+          ✏️ Input Manual / Tempel Teks OCR
+        </button>
+      </div>
+
+      <!-- Progress Bar OCR -->
+      <div id="ocrProgressBox" class="hidden bg-white border border-blue-200 rounded-xl p-4 shadow-2xs">
+        <div class="flex items-center justify-between text-xs font-medium text-brand mb-1.5">
+          <span id="ocrProgressLabel">Mempersiapkan mesin OCR (ind+eng)...</span>
+          <span id="ocrProgressPct">0%</span>
+        </div>
+        <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+          <div id="ocrProgressBar" class="bg-brand h-2.5 rounded-full transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- FORM VERIFIKASI & EDIT HASIL (✅ Cek & lengkapi hasil)            -->
+      <!-- ================================================================= -->
+      <div id="scanResultSection" class="hidden bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-5">
+        <div class="border-b border-slate-100 pb-3">
+          <h2 class="text-xl font-bold text-slate-900">✅ Cek & lengkapi hasil</h2>
+          <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Semua kolom bisa diedit. Yang kosong atau salah baca silakan perbaiki sebelum disimpan.
+          </p>
+        </div>
+
+        <!-- Baris 1: 3 Kolom (Nama PT/CV, No. nota, Catatan) -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nama PT/CV (dari nota)</label>
+            <input type="text" id="inpCompany" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" placeholder="Contoh: PT Sumber Makmur" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">No. nota</label>
+            <input type="text" id="inpNoNota" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" placeholder="INV-001" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan</label>
+            <input type="text" id="inpCatatan" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" placeholder="Catatan tambahan..." />
+          </div>
+        </div>
+
+        <!-- Baris 2: 4 Kolom (Tanggal beli, Tanggal bayar, Total nota, Nominal transfer) -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal beli</label>
+            <input type="date" id="inpTglBeli" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Tanggal bayar (dari TF)</label>
+            <input type="date" id="inpTglBayar" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Bayar Pakai Apa</label>
+            <input type="text" id="inpMetodeBayar" list="metodeBayarDatalist" placeholder="Misal: Transfer BCA / Tunai"
+              class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" />
+            <datalist id="metodeBayarDatalist">
+              <option value="Transfer BCA"></option>
+              <option value="Transfer Mandiri"></option>
+              <option value="Transfer BNI"></option>
+              <option value="Transfer BRI"></option>
+              <option value="Transfer BSI"></option>
+              <option value="Transfer CIMB Niaga"></option>
+              <option value="Transfer Permata"></option>
+              <option value="Transfer Danamon"></option>
+              <option value="Transfer BTN"></option>
+              <option value="Transfer OCBC"></option>
+              <option value="Bank Jago"></option>
+              <option value="SeaBank"></option>
+              <option value="Transfer Muamalat"></option>
+              <option value="Transfer Mega"></option>
+              <option value="Transfer Panin"></option>
+              <option value="Transfer Maybank"></option>
+              <option value="Jenius"></option>
+              <option value="DANA"></option>
+              <option value="OVO"></option>
+              <option value="GoPay"></option>
+              <option value="ShopeePay"></option>
+              <option value="LinkAja"></option>
+              <option value="QRIS"></option>
+              <option value="Tunai / Cash"></option>
+            </datalist>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Total nota (Rp)</label>
+            <input type="number" id="inpTotalNota" step="1000" min="0" oninput="recalcMetrics()" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nominal transfer (Rp)</label>
+            <input type="number" id="inpNominalTf" step="1000" min="0" oninput="recalcMetrics()" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" />
+          </div>
+        </div>
+
+        <!-- Pajak: Subtotal, PPN, PPh, Total setelah pajak -->
+        <div class="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-3">
+          <div class="text-sm font-bold text-slate-800">Pajak
+            <span class="font-normal text-xs text-slate-500">— PPN menambah total, PPh mengurangi total. Isi nilai Rp <b>atau</b> persen, yang satunya terhitung otomatis.</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Subtotal sebelum pajak (Rp)</label>
+              <input type="number" id="inpSubtotal" step="1" min="0" oninput="onSubtotalInput()" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" />
+              <p class="text-[11px] text-slate-400 mt-1">Otomatis = jumlah semua barang, bisa diubah.</p>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">PPN (+) &nbsp;Rp &nbsp;/&nbsp; %</label>
+              <div class="flex gap-2">
+                <input type="number" id="inpPpn" step="1" min="0" placeholder="Rp" oninput="onTaxAmtInput('ppn')" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand flex-1 min-w-0" />
+                <input type="number" id="inpPpnPct" step="0.01" min="0" placeholder="%" oninput="onTaxPctInput('ppn')" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand !w-20 shrink-0" />
+              </div>
+              <div class="flex flex-wrap gap-1.5 mt-1.5">
+                <button type="button" onclick="setTaxPct('ppn', 11)" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">11%</button>
+                <button type="button" onclick="setTaxPct('ppn', 12)" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">12%</button>
+                <button type="button" onclick="setTaxPct('ppn', '')" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">Kosongkan</button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">PPh (−) &nbsp;Rp &nbsp;/&nbsp; %</label>
+              <div class="flex gap-2">
+                <input type="number" id="inpPph" step="1" min="0" placeholder="Rp" oninput="onTaxAmtInput('pph')" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand flex-1 min-w-0" />
+                <input type="number" id="inpPphPct" step="0.01" min="0" placeholder="%" oninput="onTaxPctInput('pph')" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand !w-20 shrink-0" />
+              </div>
+              <div class="flex flex-wrap gap-1.5 mt-1.5">
+                <button type="button" onclick="setTaxPct('pph', 1.5)" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">1,5%</button>
+                <button type="button" onclick="setTaxPct('pph', 2)" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">2%</button>
+                <button type="button" onclick="setTaxPct('pph', 2.65)" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">2,65%</button>
+                <button type="button" onclick="setTaxPct('pph', 4)" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">4%</button>
+                <button type="button" onclick="setTaxPct('pph', '')" class="px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition">Kosongkan</button>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Total setelah pajak (Rp)</label>
+              <input type="number" id="inpTotalNet" readonly tabindex="-1" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand bg-slate-100 font-bold text-slate-900" />
+              <p class="text-[11px] text-slate-400 mt-1">= Subtotal + PPN − PPh (otomatis).</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Nama Proyek (2 Kolom) -->
+        <div class="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-2">
+          <div class="text-sm font-bold text-slate-800">Nama proyek</div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Tertulis di bukti transfer (berita / catatan)</label>
+              <input type="text" id="inpProjectRaw" oninput="onProjectRawChange()" class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" placeholder="Misal: sweet mixing" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Nama proyek resmi (dari file referensi)</label>
+              <div class="relative">
+                <input type="text" id="inpProjectRefSearch" list="projectRefDatalist" oninput="onProjectRefInput(this.value)" placeholder="Ketik untuk mencari atau pilih..."
+                  class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand mb-1.5" />
+                <datalist id="projectRefDatalist"></datalist>
+                <select id="selProjectRef" onchange="onProjectRefSelect(this.value)" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand">
+                  <option value="">-- Pilih dari daftar proyek (teratas = paling mirip) --</option>
+                </select>
+              </div>
+              <p id="projectMatchCaption" class="text-xs text-slate-500 mt-1.5"></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Daftar Barang / Jasa (Tabel Interaktif Editable) -->
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-bold text-slate-800">Daftar barang / jasa</span>
+            <button type="button" onclick="addItemRow()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-brand-light text-brand hover:bg-blue-100 border border-blue-200 transition">
+              + Tambah Baris
+            </button>
+          </div>
+
+          <datalist id="materialRefDatalist"></datalist>
+
+          <div class="table-wrap overflow-x-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse min-w-[760px]">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700 text-xs font-semibold border-b border-slate-200">
+                  <th class="py-2.5 px-3 w-[25%]">Nama di nota</th>
+                  <th class="py-2.5 px-3 w-[25%]">Nama resmi (referensi)</th>
+                  <th class="py-2.5 px-2 w-[10%]">Qty</th>
+                  <th class="py-2.5 px-2 w-[10%]">Satuan</th>
+                  <th class="py-2.5 px-2 w-[13%]">Harga satuan</th>
+                  <th class="py-2.5 px-2 w-[13%]">Jumlah</th>
+                  <th class="py-2.5 px-2 w-[4%] text-center">Hapus</th>
+                </tr>
+              </thead>
+              <tbody id="itemsTableBody" class="divide-y divide-slate-100 text-sm bg-white"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Kartu Metrik Ringkasan -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+            <div class="text-xs font-medium text-slate-500">Jumlah semua barang</div>
+            <div id="metricItemSum" class="text-xl font-bold text-slate-900 mt-0.5">Rp 0</div>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+            <div class="text-xs font-medium text-slate-500">Total nota</div>
+            <div id="metricTotalNota" class="text-xl font-bold text-slate-900 mt-0.5">Rp 0</div>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+            <div class="text-xs font-medium text-slate-500">Nominal transfer</div>
+            <div id="metricNominalTf" class="text-xl font-bold text-slate-900 mt-0.5">Rp 0</div>
+          </div>
+          <div class="bg-brand-light border border-blue-200 rounded-xl p-3.5">
+            <div class="text-xs font-medium text-slate-500">Total setelah pajak</div>
+            <div id="metricTotalNet" class="text-xl font-bold text-brand mt-0.5">Rp 0</div>
+          </div>
+        </div>
+
+        <!-- Peringatan Otomatis (app.py) -->
+        <div id="warnDiffNota" class="hidden bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-xl text-xs sm:text-sm flex items-center gap-2.5">
+          <span>⚠️</span>
+          <span id="warnDiffNotaText">Jumlah barang tidak sama dengan total nota (mungkin ada PPN/diskon atau ada baris yang salah terbaca).</span>
+        </div>
+        <div id="warnDiffTf" class="hidden bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-xl text-xs sm:text-sm flex items-center gap-2.5">
+          <span>⚠️</span>
+          <span>Nominal transfer berbeda dengan total nota maupun total setelah pajak (bisa pembayaran sebagian, lunas beberapa nota, atau ada potongan lain).</span>
+        </div>
+        <div id="warnTax" class="hidden bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-xl text-xs sm:text-sm flex items-center gap-2.5">
+          <span>⚠️</span>
+          <span id="warnTaxText"></span>
+        </div>
+
+        <!-- Expander Teks Mentah OCR -->
+        <details class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+          <summary class="text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer select-none">
+            Lihat teks mentah hasil OCR (untuk pengecekan)
+          </summary>
+          <div class="mt-3 space-y-3">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Nota</label>
+                <textarea id="rawTxtNota" rows="7" class="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-brand" placeholder="Teks mentah nota..."></textarea>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">Bukti transfer</label>
+                <textarea id="rawTxtTf" rows="7" class="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-brand" placeholder="Teks mentah bukti transfer..."></textarea>
+              </div>
+            </div>
+            <button type="button" onclick="reparseFromRawText()" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-800 transition">
+              🔄 Parse Ulang dari Teks Mentah
+            </button>
+          </div>
+        </details>
+
+        <!-- Tombol Simpan -->
+        <div class="pt-2 flex flex-wrap items-center justify-between gap-3">
+          <button type="button" onclick="saveCurrentReceipt()" class="px-6 py-3 rounded-xl font-semibold text-sm text-white bg-brand hover:bg-brand-dark shadow-sm transition flex items-center gap-2">
+            <span>💾 Simpan</span>
+          </button>
+          <button type="button" onclick="resetScanForm()" class="px-4 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-100 transition">
+            Reset Form
+          </button>
+        </div>
+      </div>
+
+      <!-- Ringkasan Cepat Tabel Pengeluaran di Bawah Area Scan -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">📋 Tabel Pengeluaran Terbaru</h3>
+            <p class="text-xs text-slate-500">Daftar pengeluaran terbaru lengkap dengan metode pembayaran & tanggal bayar.</p>
+          </div>
+          <button type="button" onclick="switchMainTab('data')" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-brand-light text-brand hover:bg-blue-100 border border-blue-200 transition">
+            Lihat Semua & Filter →
+          </button>
+        </div>
+        <div id="quickExpenseEmpty" class="text-xs text-slate-400 bg-slate-50 border border-slate-200 rounded-xl p-4 text-center">
+          Belum ada pengeluaran tersimpan. Hasil simpan nota akan langsung muncul di tabel ini.
+        </div>
+        <div id="quickExpenseWrap" class="hidden table-wrap overflow-x-auto border border-slate-200 rounded-xl">
+          <table class="w-full text-left border-collapse text-xs whitespace-nowrap">
+            <thead class="bg-brand text-white">
+              <tr>
+                <th class="py-2.5 px-3 font-semibold">Nama Material / Jasa</th>
+                <th class="py-2.5 px-3 font-semibold text-right">Qty</th>
+                <th class="py-2.5 px-3 font-semibold text-right">Jumlah Harga</th>
+                <th class="py-2.5 px-3 font-semibold">Nama PT</th>
+                <th class="py-2.5 px-3 font-semibold">Nama Proyek</th>
+                <th class="py-2.5 px-3 font-semibold">Bayar Pakai Apa</th>
+                <th class="py-2.5 px-3 font-semibold">Tanggal Bayar</th>
+              </tr>
+            </thead>
+            <tbody id="quickExpenseBody" class="divide-y divide-slate-200 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: DATA TERSIMPAN                                                -->
+    <!-- ===================================================================== -->
+    <section id="tab-data" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-2xs space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div>
+            <h2 id="savedDataTitle" class="text-xl font-bold text-slate-900">Tabel Pengeluaran (0 nota, 0 baris)</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Pantau rincian material/jasa, nominal, PT, proyek, metode pembayaran, dan tanggal bayar.</p>
+          </div>
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <!-- Toggle Tampilan Ringkas (7 Kolom Utama) vs Lengkap -->
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 self-start sm:self-auto">
+              <button type="button" id="viewBtn-compact" onclick="switchDataViewMode('compact')" class="subtab-btn active px-3 py-1.5 rounded-lg text-xs font-semibold transition">
+                📊 Ringkas (7 Kolom Utama)
+              </button>
+              <button type="button" id="viewBtn-full" onclick="switchDataViewMode('full')" class="subtab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 transition">
+                📑 Lengkap (Semua Kolom)
+              </button>
+              <button type="button" id="viewBtn-nota" onclick="switchDataViewMode('nota')" class="subtab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 transition">
+                🧾 Per Nota (Pajak)
+              </button>
+            </div>
+            <div class="w-full sm:w-72">
+              <input type="text" id="searchSavedInput" oninput="renderSavedTable()" placeholder="Cari (barang, PT, proyek, bank…)"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand" />
+            </div>
+          </div>
+        </div>
+
+        <div id="emptyDataNotice" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-6 text-center text-sm text-slate-500">
+          Belum ada data. Mulai dengan memindai nota di tab <strong>1️⃣ Scan Nota</strong>.
+        </div>
+
+        <!-- Tabel Pengeluaran -->
+        <div id="savedTableContainer" class="table-wrap overflow-x-auto border border-slate-200 rounded-xl max-h-[540px]">
+          <table class="w-full text-left border-collapse text-xs whitespace-nowrap">
+            <thead class="bg-brand text-white sticky top-0 z-10">
+              <tr id="savedTableHead"></tr>
+            </thead>
+            <tbody id="savedTableBody" class="divide-y divide-slate-200 bg-white"></tbody>
+          </table>
+        </div>
+
+        <!-- Metrik Total Pengeluaran Filter Saat Ini -->
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <span class="text-xs font-medium text-slate-500">Total pengeluaran (filter saat ini)</span>
+          <span id="filteredTotalMetric" class="text-2xl font-bold text-brand">Rp 0</span>
+        </div>
+
+        <!-- Expander Hapus Data -->
+        <details class="bg-red-50/50 border border-red-200 rounded-xl p-3.5">
+          <summary class="text-xs sm:text-sm font-semibold text-red-800 cursor-pointer select-none">
+            Hapus data
+          </summary>
+          <div class="mt-3 flex flex-wrap items-end gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">ID nota yang dihapus</label>
+              <input type="number" id="deleteReceiptIdInput" min="1" step="1" placeholder="Masukkan ID..."
+                class="w-44 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500" />
+            </div>
+            <button type="button" onclick="handleDeleteReceipt()" class="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 transition">
+              Hapus nota ini
+            </button>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 3: FILE REFERENSI                                                 -->
+    <!-- ===================================================================== -->
+    <section id="tab-ref" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-2xs space-y-4">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">File referensi</h2>
+          <p class="text-xs sm:text-sm text-slate-600 mt-1">
+            Unggah <strong>daftar pekerjaan</strong> (proyek) dan, kalau ada, <strong>daftar material</strong>. Nama singkat di bukti transfer/nota
+            (misal <em>sweet mixing</em>) akan dicocokkan ke nama lengkap di file ini. Koreksi yang Anda lakukan juga <strong>dipelajari</strong>
+            dan dipakai otomatis di scan berikutnya.
+          </p>
+        </div>
+
+        <!-- Dua Kolom Uploader Referensi (ra, rb di app.py) -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+          <!-- Kiri: Daftar Pekerjaan / Proyek -->
+          <div class="border border-slate-200 rounded-2xl p-4 sm:p-5 bg-slate-50/40 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-base font-bold text-slate-900">Daftar Pekerjaan / Proyek</h3>
+              <span id="refCount-project" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-brand-light text-brand">Tersimpan: 0 item</span>
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">File daftar pekerjaan / proyek (.xlsx / .csv)</label>
+              <input type="file" accept=".xlsx,.xls,.csv,.txt" onchange="handleRefFileUpload('project', this)"
+                class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-brand file:text-white hover:file:bg-brand-dark cursor-pointer" />
+            </div>
+
+            <div id="refConfig-project" class="hidden space-y-3 pt-2 border-t border-slate-200">
+              <div id="refSheetWrap-project" class="hidden">
+                <label class="block text-xs font-medium text-slate-700 mb-1">Sheet</label>
+                <select id="refSheet-project" onchange="onRefSheetOrHeaderChange('project')" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"></select>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-xs font-medium text-slate-700 mb-1">Baris judul kolom (mulai 1)</label>
+                  <input type="number" id="refHeaderRow-project" min="1" value="1" oninput="onRefSheetOrHeaderChange('project')" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-700 mb-1">Kolom yang berisi nama</label>
+                  <select id="refCol-project" onchange="onRefColChange('project')" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"></select>
+                </div>
+              </div>
+              <div class="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-100 text-slate-700"><tr id="refPreviewHead-project"></tr></thead>
+                  <tbody id="refPreviewBody-project" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+              <p id="refFoundCount-project" class="text-xs text-slate-500"></p>
+              <button type="button" onclick="saveRefValues('project')" class="w-full py-2.5 rounded-xl text-xs font-semibold text-white bg-brand hover:bg-brand-dark transition">
+                Simpan sebagai daftar pekerjaan / proyek
+              </button>
+            </div>
+
+            <!-- Expander Lihat / Tes Pencocokan -->
+            <details class="bg-white border border-slate-200 rounded-xl p-3">
+              <summary class="text-xs font-semibold text-slate-700 cursor-pointer select-none">Lihat / tes pencocokan</summary>
+              <div class="mt-2.5 space-y-2">
+                <input type="text" id="testMatchInput-project" oninput="runTestMatch('project')" placeholder="Ketik nama singkat untuk dites (misal: sweet mixing)"
+                  class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand" />
+                <div id="testMatchResult-project" class="text-xs space-y-1 text-slate-700"></div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Kanan: Daftar Material / Barang -->
+          <div class="border border-slate-200 rounded-2xl p-4 sm:p-5 bg-slate-50/40 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-base font-bold text-slate-900">Daftar Material / Barang (opsional)</h3>
+              <span id="refCount-item" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-brand-light text-brand">Tersimpan: 0 item</span>
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">File daftar material / barang (.xlsx / .csv)</label>
+              <input type="file" accept=".xlsx,.xls,.csv,.txt" onchange="handleRefFileUpload('item', this)"
+                class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-brand file:text-white hover:file:bg-brand-dark cursor-pointer" />
+            </div>
+
+            <div id="refConfig-item" class="hidden space-y-3 pt-2 border-t border-slate-200">
+              <div id="refSheetWrap-item" class="hidden">
+                <label class="block text-xs font-medium text-slate-700 mb-1">Sheet</label>
+                <select id="refSheet-item" onchange="onRefSheetOrHeaderChange('item')" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"></select>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-xs font-medium text-slate-700 mb-1">Baris judul kolom (mulai 1)</label>
+                  <input type="number" id="refHeaderRow-item" min="1" value="1" oninput="onRefSheetOrHeaderChange('item')" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-700 mb-1">Kolom yang berisi nama</label>
+                  <select id="refCol-item" onchange="onRefColChange('item')" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs"></select>
+                </div>
+              </div>
+              <div class="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                <table class="w-full text-xs text-left">
+                  <thead class="bg-slate-100 text-slate-700"><tr id="refPreviewHead-item"></tr></thead>
+                  <tbody id="refPreviewBody-item" class="divide-y divide-slate-100"></tbody>
+                </table>
+              </div>
+              <p id="refFoundCount-item" class="text-xs text-slate-500"></p>
+              <button type="button" onclick="saveRefValues('item')" class="w-full py-2.5 rounded-xl text-xs font-semibold text-white bg-brand hover:bg-brand-dark transition">
+                Simpan sebagai daftar material / barang
+              </button>
+            </div>
+
+            <!-- Expander Lihat / Tes Pencocokan -->
+            <details class="bg-white border border-slate-200 rounded-xl p-3">
+              <summary class="text-xs font-semibold text-slate-700 cursor-pointer select-none">Lihat / tes pencocokan</summary>
+              <div class="mt-2.5 space-y-2">
+                <input type="text" id="testMatchInput-item" oninput="runTestMatch('item')" placeholder="Ketik nama singkat barang untuk dites"
+                  class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-brand" />
+                <div id="testMatchResult-item" class="text-xs space-y-1 text-slate-700"></div>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- Memori Alias yang Dipelajari Otomatis -->
+        <details class="bg-slate-50 border border-slate-200 rounded-xl p-4">
+          <summary class="text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer select-none">
+            🧠 Memori Alias Otomatis (<span id="aliasCountBadge">0</span> koreksi dipelajari)
+          </summary>
+          <div class="mt-3 space-y-2">
+            <p class="text-xs text-slate-500">Setiap kali Anda menyimpan nota dengan nama proyek/barang yang dicocokkan ke referensi, sistem mengingatnya otomatis untuk scan berikutnya.</p>
+            <div id="aliasListContainer" class="max-h-48 overflow-y-auto divide-y divide-slate-200 bg-white rounded-xl border border-slate-200 text-xs"></div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 4: EKSPOR / GOOGLE SHEETS                                         -->
+    <!-- ===================================================================== -->
+    <section id="tab-export" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-2xs space-y-5">
+        <div>
+          <h2 class="text-xl font-bold text-slate-900">Unduh data</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Ekspor seluruh data tersimpan ke format laporan siap pakai atau cadangan database.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <button type="button" onclick="downloadExcel()" class="p-4 rounded-xl border border-slate-200 hover:border-brand bg-slate-50 hover:bg-brand-light/40 text-left transition flex items-center gap-3">
+            <span class="text-2xl">📊</span>
+            <div>
+              <div class="text-sm font-bold text-slate-900">⬇️ Excel (.xlsx)</div>
+              <div class="text-xs text-slate-500">2 Sheet: Data Nota & Ringkasan Proyek</div>
+            </div>
+          </button>
+
+          <button type="button" onclick="downloadCsv()" class="p-4 rounded-xl border border-slate-200 hover:border-brand bg-slate-50 hover:bg-brand-light/40 text-left transition flex items-center gap-3">
+            <span class="text-2xl">📑</span>
+            <div>
+              <div class="text-sm font-bold text-slate-900">⬇️ CSV</div>
+              <div class="text-xs text-slate-500">UTF-8 BOM untuk Excel Indonesia</div>
+            </div>
+          </button>
+
+          <button type="button" onclick="downloadJsonBackup()" class="p-4 rounded-xl border border-slate-200 hover:border-brand bg-slate-50 hover:bg-brand-light/40 text-left transition flex items-center gap-3">
+            <span class="text-2xl">🗄️</span>
+            <div>
+              <div class="text-sm font-bold text-slate-900">⬇️ Backup Database (.json)</div>
+              <div class="text-xs text-slate-500">Nota + Referensi + Memori Alias</div>
+            </div>
+          </button>
+        </div>
+
+        <!-- Restore Backup JSON -->
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          <label class="px-3.5 py-2 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer transition">
+            📥 Pulihkan dari Backup (.json)
+            <input type="file" accept=".json" class="hidden" onchange="restoreJsonBackup(this)" />
+          </label>
+        </div>
+
+        <hr class="border-slate-200" />
+
+        <!-- Kirim ke Google Sheets -->
+        <div class="space-y-4">
+          <h2 class="text-xl font-bold text-slate-900">Kirim ke Google Sheets</h2>
+
+          <details class="bg-slate-50 border border-slate-200 rounded-xl p-4">
+            <summary class="text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer select-none">
+              Cara menyiapkan (sekali saja)
+            </summary>
+            <div class="mt-3 text-xs text-slate-600 space-y-3 leading-relaxed">
+              <div>
+                <p class="font-bold text-slate-800 mb-1">Opsi A — Google Apps Script Web App (Direkomendasikan untuk Browser):</p>
+                <ol class="list-decimal ml-4 space-y-1">
+                  <li>Buka Google Sheet Anda → menu <strong>Extensions → Apps Script</strong>.</li>
+                  <li>Tempel kode penerima POST sederhana berikut lalu klik <strong>Deploy → New deployment → Web app</strong> (akses: <em>Anyone</em>):</li>
+                </ol>
+                <pre class="mt-2 bg-slate-900 text-slate-100 p-3 rounded-xl overflow-x-auto text-[11px]">function doPost(e) {
+  var payload = JSON.parse(e.postData.contents);
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(payload.worksheet || "Data Nota") || ss.insertSheet(payload.worksheet || "Data Nota");
+  sh.clear();
+  if (payload.values && payload.values.length) {
+    sh.getRange(1, 1, payload.values.length, payload.values[0].length).setValues(payload.values);
+  }
+  return ContentService.createTextOutput(JSON.stringify({ok: true, url: ss.getUrl()})).setMimeType(ContentService.MimeType.JSON);
+}</pre>
+              </div>
+              <div>
+                <p class="font-bold text-slate-800 mb-1">Opsi B — Service Account (Sesuai konfigurasi Python):</p>
+                <ol class="list-decimal ml-4 space-y-1">
+                  <li>Buka <a href="https://console.cloud.google.com" target="_blank" class="text-brand underline">console.cloud.google.com</a> → buat project → aktifkan <strong>Google Sheets API</strong> dan <strong>Google Drive API</strong>.</li>
+                  <li><em>IAM & Admin → Service Accounts</em> → buat service account → tab <strong>Keys</strong> → <em>Add key → JSON</em>.</li>
+                  <li>Buat Google Sheet kosong, klik <strong>Share</strong>, tambahkan email service account (<code>...@...iam.gserviceaccount.com</code>) sebagai <strong>Editor</strong>.</li>
+                </ol>
+              </div>
+            </div>
+          </details>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">URL Google Apps Script Web App (atau Isi JSON Service Account)</label>
+              <textarea id="gsCredsOrUrl" rows="4" placeholder="https://script.google.com/macros/s/.../exec  ATAU  { &quot;type&quot;: &quot;service_account&quot;, ... }"
+                class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-brand"></textarea>
+            </div>
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Google Sheet / Worksheet</label>
+                <input type="text" id="gsSheetName" value="Data Nota Pengeluaran" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand" />
+              </div>
+              <button type="button" onclick="pushToGoogleSheets()" class="px-5 py-2.5 rounded-xl font-semibold text-sm text-white bg-brand hover:bg-brand-dark shadow-sm transition">
+                📤 Kirim ke Google Sheets
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. KONSTANTA & PENYIMPANAN LOKAL (Porting storage.py)
+    // =========================================================================
+    const STORAGE_KEYS = {
+      RECEIPTS: 'scan_nota_receipts_v1',
+      ITEMS: 'scan_nota_items_v1',
+      ALIASES: 'scan_nota_aliases_v1',
+      REFLIST_PROJECT: 'scan_nota_reflist_project_v1',
+      REFLIST_ITEM: 'scan_nota_reflist_item_v1',
+      NEXT_ID: 'scan_nota_next_id_v1'
+    };
+
+    const COLUMNS = [
+      "ID", "Tanggal Input", "Nama PT/CV", "No Nota", "Nama Proyek (Referensi)", "Nama Proyek (Di Transfer)",
+      "Nama Barang/Jasa (Referensi)", "Nama Barang/Jasa (Di Nota)", "Qty", "Satuan", "Harga Satuan", "Jumlah",
+      "Tanggal Beli", "Bayar Pakai Apa", "Tanggal Bayar", "Total Nota", "Subtotal (Sebelum Pajak)", "PPN", "PPh", "Total Setelah Pajak", "Nominal Transfer", "Catatan"
+    ];
+
+    const AUTO_ACCEPT = 70; // skor minimal agar hasil cocok otomatis terisi (app.py)
+    // =========================================================================
+    // [DIPULIHKAN] Penyimpanan lokal (localStorage) — fungsi dasar yang hilang
+    // =========================================================================
+    const memStore = {}; // cadangan jika localStorage diblokir browser
+
+    function loadJSON(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (e) {
+        return key in memStore ? memStore[key] : fallback;
+      }
+    }
+
+    function saveJSON(key, value) {
+      memStore[key] = value;
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch (e) {
+        showToast('Penyimpanan browser penuh/diblokir. Segera unduh cadangan di tab Ekspor.', 'warn');
+      }
+    }
+
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    // Tanggal & jam LOKAL perangkat (bukan UTC) supaya tanggal tidak mundur sehari di Indonesia
+    function todayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    }
+    function nowTimestamp() {
+      const d = new Date();
+      return `${todayISO()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    }
+
+    function getReceipts() { return loadJSON(STORAGE_KEYS.RECEIPTS, []); }
+    function getItems() { return loadJSON(STORAGE_KEYS.ITEMS, []); }
+
+    function getAliases() {
+      const a = loadJSON(STORAGE_KEYS.ALIASES, {});
+      return { project: a.project || {}, item: a.item || {} };
+    }
+    function getAlias(kind, raw) {
+      const key = String(raw || '').toLowerCase().trim();
+      return (getAliases()[kind] || {})[key] || null;
+    }
+    function setAlias(kind, raw, ref) {
+      const key = String(raw || '').toLowerCase().trim();
+      if (!key || !ref) return;
+      const a = getAliases();
+      a[kind][key] = ref;
+      saveJSON(STORAGE_KEYS.ALIASES, a);
+    }
+
+    function getReflist(kind) {
+      return loadJSON(kind === 'project' ? STORAGE_KEYS.REFLIST_PROJECT : STORAGE_KEYS.REFLIST_ITEM, []);
+    }
+    function setReflist(kind, values) {
+      saveJSON(kind === 'project' ? STORAGE_KEYS.REFLIST_PROJECT : STORAGE_KEYS.REFLIST_ITEM, values);
+      refreshAllRefUI();
+    }
+
+    // =========================================================================
+    // [DIPULIHKAN] Foto: upload file, kamera, pratinjau, hapus
+    // =========================================================================
+    function loadImageElement(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Format gambar tidak didukung. Gunakan JPG atau PNG.'));
+        img.src = src;
+      });
+    }
+
+    // Normalisasi: perkecil foto HP yang sangat besar & jadikan JPEG (EXIF/rotasi ikut diperbaiki browser)
+    async function fileToDataUrl(file) {
+      const objUrl = URL.createObjectURL(file);
+      try {
+        const img = await loadImageElement(objUrl);
+        const maxSide = 2600;
+        const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+        const sc = Math.min(1, maxSide / Math.max(w0, h0));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w0 * sc));
+        c.height = Math.max(1, Math.round(h0 * sc));
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.92);
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    }
+
+    function setImage(kind, dataUrl) {
+      state.images[kind] = dataUrl;
+      const wrap = document.getElementById(`previewWrap-${kind}`);
+      const img = document.getElementById(`previewImg-${kind}`);
+      if (img) img.src = dataUrl;
+      if (wrap) wrap.classList.remove('hidden');
+      const btn = document.getElementById('btnRunOcr');
+      if (btn) btn.disabled = false;
+    }
+
+    async function handleFileUpload(kind, input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await fileToDataUrl(file);
+        stopCamera(kind);
+        setImage(kind, dataUrl);
+        showToast(`Foto ${kind === 'nota' ? 'nota' : 'bukti transfer'} berhasil dimuat.`, 'success');
+      } catch (e) {
+        showToast(e.message || 'Foto tidak bisa dibaca.', 'error');
+      } finally {
+        input.value = ''; // supaya foto yang sama bisa dipilih lagi
+      }
+    }
+
+    function clearImage(kind) {
+      state.images[kind] = null;
+      stopCamera(kind);
+      const wrap = document.getElementById(`previewWrap-${kind}`);
+      const img = document.getElementById(`previewImg-${kind}`);
+      if (img) img.removeAttribute('src');
+      if (wrap) wrap.classList.add('hidden');
+      const fi = document.getElementById(`fileInput-${kind}`);
+      if (fi) fi.value = '';
+      const btn = document.getElementById('btnRunOcr');
+      if (btn) btn.disabled = !(state.images.nota || state.images.tf);
+    }
+
+    function switchInputMode(kind, mode) {
+      const up = document.getElementById(`panel-${kind}-up`);
+      const cam = document.getElementById(`panel-${kind}-cam`);
+      const bUp = document.getElementById(`subBtn-${kind}-up`);
+      const bCam = document.getElementById(`subBtn-${kind}-cam`);
+      const showCam = mode === 'cam';
+      up.classList.toggle('hidden', showCam);
+      up.classList.toggle('flex', !showCam);
+      cam.classList.toggle('hidden', !showCam);
+      cam.classList.toggle('flex', showCam);
+      bUp.classList.toggle('active', !showCam);
+      bUp.classList.toggle('text-slate-600', showCam);
+      bCam.classList.toggle('active', showCam);
+      bCam.classList.toggle('text-slate-600', !showCam);
+      if (!showCam) stopCamera(kind);
+    }
+
+    async function startCamera(kind) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Kamera langsung butuh alamat HTTPS. Pakai tombol "Kamera HP Native" atau Upload file.', 'warn');
+        return;
+      }
+      try {
+        stopCamera(kind);
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false
+        });
+        state.streams[kind] = stream;
+        const video = document.getElementById(`video-${kind}`);
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+        const ph = document.getElementById(`camPlaceholder-${kind}`);
+        if (ph) ph.classList.add('hidden');
+      } catch (e) {
+        const msg = e && e.name === 'NotAllowedError'
+          ? 'Izin kamera ditolak. Izinkan kamera di pengaturan browser, atau pakai "Kamera HP Native".'
+          : `Kamera tidak bisa dinyalakan (${e && e.message ? e.message : e}). Pakai "Kamera HP Native".`;
+        showToast(msg, 'error');
+      }
+    }
+
+    function stopCamera(kind) {
+      const s = state.streams[kind];
+      if (s) s.getTracks().forEach(t => t.stop());
+      state.streams[kind] = null;
+      const video = document.getElementById(`video-${kind}`);
+      if (video) video.srcObject = null;
+      const ph = document.getElementById(`camPlaceholder-${kind}`);
+      if (ph) ph.classList.remove('hidden');
+    }
+
+    function captureCamera(kind) {
+      const video = document.getElementById(`video-${kind}`);
+      if (!state.streams[kind] || !video.videoWidth) {
+        showToast('Nyalakan kamera dulu, lalu ambil foto.', 'warn');
+        return;
+      }
+      const c = document.createElement('canvas');
+      c.width = video.videoWidth;
+      c.height = video.videoHeight;
+      c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+      setImage(kind, c.toDataURL('image/jpeg', 0.92));
+      stopCamera(kind);
+      showToast('Foto diambil.', 'success');
+    }
+
+    // Tempel gambar dari clipboard (Ctrl+V): ke Nota dulu, kalau sudah terisi ke Bukti Transfer
+    document.addEventListener('paste', async (ev) => {
+      const items = (ev.clipboardData && ev.clipboardData.items) || [];
+      for (const it of items) {
+        if (it.type && it.type.startsWith('image/')) {
+          const file = it.getAsFile();
+          if (!file) continue;
+          try {
+            const dataUrl = await fileToDataUrl(file);
+            setImage(state.images.nota ? 'tf' : 'nota', dataUrl);
+          } catch (e) { showToast(e.message, 'error'); }
+          break;
+        }
+      }
+    });
+
+    // =========================================================================
+    // [DIPULIHKAN] Simpan nota ke penyimpanan lokal (awal fungsi yang terpotong)
+    // =========================================================================
+    function saveReceiptToStorage(head, items) {
+      const receipts = getReceipts();
+      const allItems = getItems();
+      const nextStored = Number(loadJSON(STORAGE_KEYS.NEXT_ID, 1)) || 1;
+      const maxExisting = receipts.length ? Math.max(...receipts.map(r => r.id || 0)) : 0;
+      const rid = Math.max(nextStored, maxExisting + 1);
+      saveJSON(STORAGE_KEYS.NEXT_ID, rid + 1);
+
+      receipts.push({
+        id: rid,
+        created_at: nowTimestamp(),
+        company: head.company || '',
+        no_nota: head.no_nota || '',
+        project_ref: head.project_ref || '',
+        project_raw: head.project_raw || '',
+        tgl_beli: head.tgl_beli || '',
+        metode_bayar: head.metode_bayar || '',
+        tgl_bayar: head.tgl_bayar || '',
+        total: head.total ?? null,
+        nominal_tf: head.nominal_tf ?? null,
+        subtotal: head.subtotal ?? null,
+        ppn: head.ppn ?? null,
+        pph: head.pph ?? null,
+        total_net: head.total_net ?? null,
+        catatan: head.catatan || ''
+      });
+
+      let itemSeq = allItems.length ? Math.max(...allItems.map(x => x.id || 0)) + 1 : 1;
+      for (const it of items) {
+        allItems.push({
+          id: itemSeq++,
+          receipt_id: rid,
+          nama_ref: it.nama_ref || '',
+          nama_raw: it.nama_raw || '',
+          qty: it.qty ?? null,
+          satuan: it.satuan || '',
+          harga_satuan: it.harga_satuan ?? null,
+          jumlah: it.jumlah ?? null
+        });
+      }
+
+      // Belajar dari koreksi: alias raw -> ref (storage.py)
+      if (head.project_raw && head.project_ref) {
+        setAlias('project', head.project_raw, head.project_ref);
+      }
+      for (const it of items) {
+        if (it.nama_raw && it.nama_ref && it.nama_raw !== it.nama_ref) {
+          setAlias('item', it.nama_raw, it.nama_ref);
+        }
+      }
+
+      saveJSON(STORAGE_KEYS.RECEIPTS, receipts);
+      saveJSON(STORAGE_KEYS.ITEMS, allItems);
+      return rid;
+    }
+
+    function deleteReceiptFromStorage(rid) {
+      const receipts = getReceipts().filter(r => r.id !== rid);
+      const items = getItems().filter(i => i.receipt_id !== rid);
+      saveJSON(STORAGE_KEYS.RECEIPTS, receipts);
+      saveJSON(STORAGE_KEYS.ITEMS, items);
+    }
+
+    // LEFT JOIN receipts & items urut r.id DESC, i.id ASC (storage.py: all_rows)
+    function allRows() {
+      const receipts = [...getReceipts()].sort((a, b) => b.id - a.id);
+      const items = getItems();
+      const rows = [];
+
+      for (const r of receipts) {
+        const rItems = items.filter(i => i.receipt_id === r.id).sort((a, b) => (a.id || 0) - (b.id || 0));
+        if (rItems.length === 0) {
+          rows.push({
+            "ID": r.id,
+            "Tanggal Input": r.created_at,
+            "Nama PT/CV": r.company,
+            "No Nota": r.no_nota,
+            "Nama Proyek (Referensi)": r.project_ref,
+            "Nama Proyek (Di Transfer)": r.project_raw,
+            "Nama Barang/Jasa (Referensi)": "",
+            "Nama Barang/Jasa (Di Nota)": "",
+            "Qty": null,
+            "Satuan": "",
+            "Harga Satuan": null,
+            "Jumlah": null,
+            "Tanggal Beli": r.tgl_beli,
+            "Bayar Pakai Apa": r.metode_bayar || '',
+            "Tanggal Bayar": r.tgl_bayar,
+            "Total Nota": r.total,
+            "Subtotal (Sebelum Pajak)": r.subtotal ?? null,
+            "PPN": r.ppn ?? null,
+            "PPh": r.pph ?? null,
+            "Total Setelah Pajak": r.total_net ?? null,
+            "Nominal Transfer": r.nominal_tf,
+            "Catatan": r.catatan
+          });
+        } else {
+          for (const it of rItems) {
+            rows.push({
+              "ID": r.id,
+              "Tanggal Input": r.created_at,
+              "Nama PT/CV": r.company,
+              "No Nota": r.no_nota,
+              "Nama Proyek (Referensi)": r.project_ref,
+              "Nama Proyek (Di Transfer)": r.project_raw,
+              "Nama Barang/Jasa (Referensi)": it.nama_ref,
+              "Nama Barang/Jasa (Di Nota)": it.nama_raw,
+              "Qty": it.qty,
+              "Satuan": it.satuan,
+              "Harga Satuan": it.harga_satuan,
+              "Jumlah": it.jumlah,
+              "Tanggal Beli": r.tgl_beli,
+              "Bayar Pakai Apa": r.metode_bayar || '',
+              "Tanggal Bayar": r.tgl_bayar,
+              "Total Nota": r.total,
+            "Subtotal (Sebelum Pajak)": r.subtotal ?? null,
+            "PPN": r.ppn ?? null,
+            "PPh": r.pph ?? null,
+            "Total Setelah Pajak": r.total_net ?? null,
+              "Nominal Transfer": r.nominal_tf,
+              "Catatan": r.catatan
+            });
+          }
+        }
+      }
+      return rows;
+    }
+
+    function fmtDateID(iso) {
+      if (!iso) return '-';
+      const m = String(iso).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+      return String(iso);
+    }
+
+    function fmtPaymentBadge(method) {
+      const m = String(method || '').trim();
+      if (!m) return '<span class="text-slate-400">-</span>';
+      const lower = m.toLowerCase();
+      let cls = 'bg-blue-50 text-brand border-blue-200';
+      if (lower.includes('tunai') || lower.includes('cash')) {
+        cls = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      } else if (lower.includes('qris') || lower.includes('gopay') || lower.includes('ovo') || lower.includes('dana') || lower.includes('shopee')) {
+        cls = 'bg-purple-50 text-purple-700 border-purple-200';
+      }
+      return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${cls}">${escapeHtml(m)}</span>`;
+    }
+
+    function fmtRp(x) {
+      if (x === null || x === undefined || x === '' || Number.isNaN(Number(x))) return '-';
+      const num = Math.round(Number(x));
+      return 'Rp ' + num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    }
+
+    // =========================================================================
+    // 2. PORTING EKSAK nota_parser.py (Angka, Tanggal, Nota, Bukti Transfer)
+    // =========================================================================
+    const MONTHS = {
+      januari: 1, jan: 1, februari: 2, feb: 2, pebruari: 2, maret: 3, mar: 3,
+      april: 4, apr: 4, mei: 5, may: 5, juni: 6, jun: 6, juli: 7, jul: 7,
+      agustus: 8, agu: 8, agt: 8, aug: 8, september: 9, sep: 9, sept: 9,
+      oktober: 10, okt: 10, oct: 10, november: 11, nov: 11, nop: 11,
+      desember: 12, des: 12, dec: 12
+    };
+
+    const UNITS =
+      "pcs|pc|buah|bh|unit|set|sak|zak|kg|gr|gram|ton|ltr|lt|liter|l|m|mtr|meter|m2|m3|cm|" +
+      "btg|batang|lbr|lembar|rol|roll|dus|box|ktk|kaleng|pail|galon|jam|hari|ls|lot|lsm|org|" +
+      "titik|pack|pak|bks|bungkus|drum|pasang|psg|ikat|karung";
+
+    const SKIP_WORDS = /\b(sub\s*total|subtotal|dpp|dasar\s*pengenaan|total|grand\s*total|jumlah\s*(rp|total)?|ppn|pph|pajak|diskon|discount|tunai|cash|kembali|kembalian|bayar|dibayar|terbilang|saldo|transfer|npwp|telp|tel|hp|wa|fax|email|alamat|jl\b|jalan|no\.?\s*rek|bank|rekening|terima\s*kasih|kasir|admin|hormat|tanda\s*terima|penerima|pengirim|barang\s+yang\s+sudah)\b/i;
+
+    const MONEY_RE = /(?:Rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{4,})(?![\w/])/gi;
+
+    function parseMoney(s) {
+      let clean = String(s || '').replace(/[^\d.,]/g, '');
+      if (!clean) return null;
+      if (clean.includes('.') && clean.includes(',')) {
+        if (clean.lastIndexOf(',') > clean.lastIndexOf('.')) {
+          clean = clean.replace(/\./g, '').replace(',', '.');
+        } else {
+          clean = clean.replace(/,/g, '');
+        }
+      } else if (clean.includes(',') || clean.includes('.')) {
+        const sep = clean.includes(',') ? ',' : '.';
+        const parts = clean.split(sep);
+        if (parts.length > 2 || parts[parts.length - 1].length === 3) {
+          clean = clean.split(sep).join('');
+        } else {
+          clean = clean.replace(sep, '.');
+        }
+      }
+      const val = parseFloat(clean);
+      return Number.isFinite(val) ? val : null;
+    }
+
+    function mkDate(d, m, y) {
+      if (y < 100) y += 2000;
+      if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+      const pad = n => String(n).padStart(2, '0');
+      return `${y}-${pad(m)}-${pad(d)}`;
+    }
+
+    function findDates(text) {
+      const out = [];
+      const lines = String(text || '').split(/\r?\n/);
+      const reIso = /\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/g;
+      const reNum = /\b(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{2,4})\b/g;
+      const reTxt = /\b(\d{1,2})\s*[-/ ]?\s*([A-Za-z]{3,10})\.?\s*[-/ ,]?\s*(\d{2,4})\b/g;
+
+      lines.forEach((line, idx) => {
+        let m;
+        reIso.lastIndex = 0;
+        while ((m = reIso.exec(line)) !== null) {
+          const d = mkDate(parseInt(m[3], 10), parseInt(m[2], 10), parseInt(m[1], 10));
+          if (d) out.push({ date: d, line: idx });
+        }
+        reNum.lastIndex = 0;
+        while ((m = reNum.exec(line)) !== null) {
+          const d = mkDate(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10));
+          if (d) out.push({ date: d, line: idx });
+        }
+        reTxt.lastIndex = 0;
+        while ((m = reTxt.exec(line)) !== null) {
+          const mon = MONTHS[m[2].toLowerCase()];
+          if (mon) {
+            const d = mkDate(parseInt(m[1], 10), mon, parseInt(m[3], 10));
+            if (d) out.push({ date: d, line: idx });
+          }
+        }
+      });
+      return out;
+    }
+
+    function cleanName(s) {
+      let out = String(s || '').replace(/^[\s\d.)\-*•|:]+(?=[A-Za-z])/, '');
+      out = out.replace(/[|_~=]+/g, ' ');
+      return out.replace(/\s{2,}/g, ' ').replace(/^[\s\-:.,]+|[\s\-:.,]+$/g, '');
+    }
+
+    function parseNota(text) {
+      const res = { company: '', no_nota: '', tgl_beli: '', total: null, subtotal: null, ppn: null, pph: null, ppn_pct: null, pph_pct: null, items: [] };
+      const lines = String(text || '').split(/\r?\n/).map(l => l.replace(/\s+$/, ''));
+
+      const companyRe = /^\W*((?:PT|CV|UD|PD|TB|TOKO|KOPERASI|FIRMA)\.?\s+[A-Za-z0-9][\w&.,\- ]{2,50})/i;
+      const notaNoRe = /(?:no\.?\s*(?:nota|faktur|invoice|inv|bon|dok)?|invoice|faktur|nota)\s*[:#.]?\s*([A-Z0-9][A-Z0-9/\-.]{3,25})/i;
+
+      // Perusahaan: baris PT/CV/UD/TOKO pertama
+      for (const l of lines.slice(0, 25)) {
+        const m = l.trim().match(companyRe);
+        if (m) {
+          res.company = m[1].replace(/\s{2,}/g, ' ').replace(/^[ .,-]+|[ .,-]+$/g, '');
+          break;
+        }
+      }
+      if (!res.company) {
+        for (const l of lines.slice(0, 6)) {
+          const s = l.trim();
+          const alphaCount = (s.match(/[A-Za-z]/g) || []).length;
+          if (s.length >= 5 && alphaCount > s.length * 0.6 && s.toUpperCase() === s) {
+            res.company = s;
+            break;
+          }
+        }
+      }
+
+      // No Nota
+      for (const l of lines.slice(0, 30)) {
+        const m = l.match(notaNoRe);
+        if (m && /\d/.test(m[1])) {
+          res.no_nota = m[1].replace(/^[.\-/]+|[.\-/]+$/g, '');
+          break;
+        }
+      }
+
+      // Tanggal beli
+      const dates = findDates(text);
+      if (dates.length > 0) {
+        res.tgl_beli = dates[0].date;
+      }
+
+      // Total (dari bawah ke atas)
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const l = lines[i];
+        if (/(grand\s*total|total|jumlah)/i.test(l) && !/sub\s*total/i.test(l)) {
+          const nums = [];
+          let mm;
+          MONEY_RE.lastIndex = 0;
+          while ((mm = MONEY_RE.exec(l)) !== null) {
+            const v = parseMoney(mm[1]);
+            if (v) nums.push(v);
+          }
+          if (nums.length > 0) {
+            res.total = nums[nums.length - 1];
+            break;
+          }
+        }
+      }
+
+      // Subtotal / PPN / PPh (kolom pajak)
+      const lastMoneyOnLine = (l) => {
+        const nums = [];
+        let m2;
+        MONEY_RE.lastIndex = 0;
+        while ((m2 = MONEY_RE.exec(l)) !== null) {
+          const prev = m2.index > 0 ? l[m2.index - 1] : '';
+          if (/[A-Za-z0-9/]/.test(prev)) continue;
+          const v = parseMoney(m2[1]);
+          if (v) nums.push(v);
+        }
+        return nums.length ? nums[nums.length - 1] : null;
+      };
+      const pctOnLine = (l) => {
+        const m3 = l.match(/(\d{1,2}(?:[.,]\d{1,2})?)\s*%/);
+        return m3 ? parseFloat(m3[1].replace(',', '.')) : null;
+      };
+      for (const l of lines) {
+        if (/ppnbm/i.test(l)) continue;
+        if (/\b(sub\s*total|subtotal|dpp|dasar\s*pengenaan\s*pajak|jumlah\s*sebelum|total\s*sebelum)/i.test(l)) {
+          if (res.subtotal === null) res.subtotal = lastMoneyOnLine(l);
+        } else if (/\b(ppn|pajak\s*pertambahan\s*nilai|vat)/i.test(l)) {
+          if (res.ppn === null) res.ppn = lastMoneyOnLine(l);
+          if (res.ppn_pct === null) res.ppn_pct = pctOnLine(l);
+        } else if (/\b(pph|pajak\s*penghasilan|potongan\s*pajak)/i.test(l)) {
+          if (res.pph === null) res.pph = lastMoneyOnLine(l);
+          if (res.pph_pct === null) res.pph_pct = pctOnLine(l);
+        }
+      }
+
+      // Item baris
+      const qtyUnitRe = new RegExp(`(\\d+(?:[.,]\\d+)?)\\s*(${UNITS})\\b`, 'gi');
+      const headerLineRe = /\b(tanggal|tgl|date|no\.?\s*(nota|faktur|invoice|bon)|invoice|faktur|jatuh\s*tempo|nama\s*barang|qty|harga)\b/i;
+
+      for (const l of lines) {
+        const s = l.trim();
+        if (s.length < 6 || SKIP_WORDS.test(s) || headerLineRe.test(s)) continue;
+        if (findDates(s).length > 0) continue;
+
+        const moneyMatches = [];
+        let mm;
+        MONEY_RE.lastIndex = 0;
+        while ((mm = MONEY_RE.exec(s)) !== null) {
+          // Hindari menangkap angka di tengah kode huruf tanpa spasi
+          const prevChar = mm.index > 0 ? s[mm.index - 1] : '';
+          if (/[A-Za-z0-9/]/.test(prevChar)) continue;
+          moneyMatches.push({ index: mm.index, text: mm[1], val: parseMoney(mm[1]) });
+        }
+        if (moneyMatches.length === 0 || moneyMatches.some(x => x.val === null)) continue;
+
+        const first = moneyMatches[0].index;
+        const prefix = s.slice(0, first);
+        let namePart = prefix;
+        let qty = null;
+        let unit = '';
+
+        const mqs = [];
+        qtyUnitRe.lastIndex = 0;
+        let qm;
+        while ((qm = qtyUnitRe.exec(prefix)) !== null) {
+          mqs.push(qm);
+        }
+
+        if (mqs.length > 0) {
+          const mq = mqs[mqs.length - 1];
+          qty = parseFloat(mq[1].replace(',', '.'));
+          unit = mq[2].toLowerCase();
+          if (mq.index === 0 || !cleanName(prefix.slice(0, mq.index))) {
+            namePart = prefix.slice(mq.index + mq[0].length);
+          } else {
+            namePart = prefix.slice(0, mq.index);
+          }
+        } else {
+          const mtrail = prefix.match(/\s(\d+(?:[.,]\d+)?)\s*[xX]?\s*$/);
+          if (mtrail) {
+            qty = parseFloat(mtrail[1].replace(',', '.'));
+            namePart = prefix.slice(0, mtrail.index);
+          }
+        }
+
+        const name = cleanName(namePart);
+        if (!/[A-Za-z]{3,}/.test(name)) continue;
+
+        const total = moneyMatches[moneyMatches.length - 1].val;
+        let unitPrice = moneyMatches.length >= 2 ? moneyMatches[moneyMatches.length - 2].val : null;
+
+        if (qty === null) {
+          qty = unitPrice ? Math.round((total / unitPrice) * 100) / 100 : 1.0;
+        } else if (unitPrice && total) {
+          const implied = total / unitPrice;
+          if (Math.abs(implied - qty) > 0.01 && Math.abs(implied - Math.round(implied)) < 0.01) {
+            qty = Math.round(implied);
+            unit = '';
+          }
+        }
+        if (unitPrice === null) {
+          unitPrice = qty ? Math.round((total / qty) * 100) / 100 : total;
+        }
+
+        res.items.push({
+          nama_barang: name,
+          qty: qty,
+          satuan: unit,
+          harga_satuan: unitPrice,
+          jumlah: total
+        });
+      }
+
+      {
+        const itemSumP = res.items.reduce((a, it) => a + (it.jumlah || 0), 0);
+        const base = res.subtotal || itemSumP;
+        // angka PPN/PPh yang >= subtotal pasti salah baca (mis. ikut mengambil angka subtotal) -> buang
+        if (res.ppn !== null && base > 0 && res.ppn >= base) res.ppn = null;
+        if (res.pph !== null && base > 0 && res.pph >= base) res.pph = null;
+        // nominal tidak sesuai persen di baris yang sama (mis. OCR memotong "1 .100.000" jadi 100.000) -> pakai hitungan dari persen
+        const fixByPct = (amt, pct) => {
+          if (amt === null || !pct || base <= 0) return amt;
+          const expected = Math.round(base * pct / 100);
+          return expected > 0 && Math.abs(amt - expected) / expected > 0.02 ? expected : amt;
+        };
+        res.ppn = fixByPct(res.ppn, res.ppn_pct);
+        res.pph = fixByPct(res.pph, res.pph_pct);
+        // nominal tidak terbaca tapi persen terbaca -> hitung dari subtotal
+        if (res.ppn === null && res.ppn_pct && base > 0) res.ppn = Math.round(base * res.ppn_pct / 100);
+        if (res.pph === null && res.pph_pct && base > 0) res.pph = Math.round(base * res.pph_pct / 100);
+      }
+
+      if (res.items.length > 0 && !res.total) {
+        res.total = res.items.reduce((acc, it) => acc + (it.jumlah || 0), 0);
+      }
+
+      return res;
+    }
+
+    function parseTransfer(text) {
+      const res = { tgl_bayar: '', nominal: null, berita: '', penerima: '', pengirim: '', metode_bayar: '' };
+      const rawText = String(text || '');
+      const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+
+      const dates = findDates(lines.join('\n'));
+      if (dates.length > 0) {
+        res.tgl_bayar = dates[0].date;
+      }
+
+      // Deteksi Bank / E-Wallet / Metode Pembayaran dari teks bukti transfer (core.py)
+      const banks = [
+        "Bank Jago", "SeaBank", "CIMB Niaga", "BCA", "BNI", "BRI", "Mandiri", "BSI", "CIMB",
+        "Permata", "Danamon", "BTN", "OCBC", "Jago", "Muamalat", "Mega", "Panin", "Maybank",
+        "BTPN", "Jenius", "DANA", "OVO", "GoPay", "ShopeePay", "LinkAja", "QRIS"
+      ];
+      for (const b of banks) {
+        const rx = new RegExp(`\\b${b.replace(/\s+/g, '\\s+')}\\b`, 'i');
+        if (rx.test(rawText)) {
+          const isWallet = /^(dana|ovo|gopay|shopeepay|linkaja|qris|jenius|seabank|bank jago)$/i.test(b);
+          res.metode_bayar = isWallet ? b : `Transfer ${b}`;
+          break;
+        }
+      }
+      if (!res.metode_bayar && /\b(tunai|cash)\b/i.test(rawText)) {
+        res.metode_bayar = 'Tunai / Cash';
+      } else if (!res.metode_bayar && /\b(transfer|bi\s*fast|rtgs|sknbi|m-banking|mobile\s*banking)\b/i.test(rawText)) {
+        res.metode_bayar = 'Transfer Bank';
+      }
+
+      const noteKeys = /^\W*(berita|catatan|keterangan|news|note|notes|remark|remarks|deskripsi|description|pesan|tujuan\s*transaksi|memo)\b\s*[:\-]?\s*(.*)$/i;
+      const toKeys = /^\W*(penerima|nama\s*penerima|beneficiary|ke\s*rekening|tujuan|kepada|nama\s*tujuan|to)\b\s*[:\-]?\s*(.*)$/i;
+      const fromKeys = /^\W*(pengirim|dari|sumber\s*dana|from|nama\s*pengirim)\b\s*[:\-]?\s*(.*)$/i;
+      const amountKeys = /(nominal|jumlah|total|amount|nilai\s*transfer|transfer\s*amount)/i;
+
+      const cands = [];
+      lines.forEach((l, i) => {
+        const rpRe = /(?:Rp\.?|IDR)\s*([\d.,]+)/gi;
+        let m;
+        while ((m = rpRe.exec(l)) !== null) {
+          const v = parseMoney(m[1]);
+          if (v) {
+            const isLabelled = amountKeys.test(l) || (i > 0 && amountKeys.test(lines[i - 1]));
+            cands.push({ ok: isLabelled, val: v });
+          }
+        }
+      });
+
+      if (cands.length === 0) {
+        lines.forEach(l => {
+          let m;
+          MONEY_RE.lastIndex = 0;
+          while ((m = MONEY_RE.exec(l)) !== null) {
+            const v = parseMoney(m[1]);
+            if (v) cands.push({ ok: amountKeys.test(l), val: v });
+          }
+        });
+      }
+
+      if (cands.length > 0) {
+        const labelled = cands.filter(c => c.ok).map(c => c.val);
+        res.nominal = labelled.length > 0 ? Math.max(...labelled) : Math.max(...cands.map(c => c.val));
+      }
+
+      lines.forEach((l, i) => {
+        let m = l.match(noteKeys);
+        if (m && !res.berita) {
+          let val = m[2].trim();
+          if (!val && i + 1 < lines.length) val = lines[i + 1];
+          res.berita = val;
+        }
+        m = l.match(toKeys);
+        if (m && !res.penerima) {
+          let val = m[2].trim();
+          if (!val && i + 1 < lines.length) val = lines[i + 1];
+          res.penerima = val;
+        }
+        m = l.match(fromKeys);
+        if (m && !res.pengirim) {
+          let val = m[2].trim();
+          if (!val && i + 1 < lines.length) val = lines[i + 1];
+          res.pengirim = val;
+        }
+      });
+
+      return res;
+    }
+
+    // =========================================================================
+    // 3. PORTING EKSAK matcher.py (Fuzzy Matching 3 Lapis + Kamus Singkatan)
+    // =========================================================================
+    const DEFAULT_ABBR = {
+      mech: "mechanical", mekanikal: "mechanical", elec: "electrical", elektrikal: "electrical",
+      civ: "civil", proj: "project", prj: "project", ph: "phase", imp: "improvement",
+      improv: "improvement", inst: "installation", mat: "material", pip: "piping",
+      plb: "plumbing", pln: "plumbing", smt: "semen", bsi: "besi", cat: "cat",
+      kbl: "kabel", pvc: "pvc", sch: "schedule", pnt: "paint", pt: "", cv: ""
+    };
+
+    function normalizeText(s, abbr = DEFAULT_ABBR) {
+      let clean = String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ');
+      const toks = clean.split(/\s+/).filter(Boolean).map(t => (t in abbr ? abbr[t] : t));
+      return toks.filter(Boolean).join(' ');
+    }
+
+    function squashText(s) {
+      return s.replace(/\s+/g, '');
+    }
+
+    // Levenshtein similarity ratio (0-100) setara rapidfuzz.fuzz.ratio
+    function fuzzRatio(a, b) {
+      if (!a && !b) return 100;
+      if (!a || !b) return 0;
+      if (a === b) return 100;
+      const m = a.length, n = b.length;
+      const dp = Array.from({ length: n + 1 }, (_, j) => j);
+      for (let i = 1; i <= m; i++) {
+        let prev = dp[0];
+        dp[0] = i;
+        for (let j = 1; j <= n; j++) {
+          const temp = dp[j];
+          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+          dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+          prev = temp;
+        }
+      }
+      const dist = dp[n];
+      return (1 - dist / Math.max(m, n)) * 100;
+    }
+
+    // Setara rapidfuzz.fuzz.partial_ratio
+    function fuzzPartialRatio(shorter, longer) {
+      if (!shorter || !longer) return 0;
+      if (shorter.length > longer.length) [shorter, longer] = [longer, shorter];
+      const m = shorter.length;
+      if (longer.includes(shorter)) return 100;
+      let best = 0;
+      for (let i = 0; i <= longer.length - m; i++) {
+        const sub = longer.slice(i, i + m);
+        const r = fuzzRatio(shorter, sub);
+        if (r > best) best = r;
+        if (best === 100) break;
+      }
+      return best;
+    }
+
+    // Setara rapidfuzz.fuzz.token_set_ratio
+    function fuzzTokenSetRatio(s1, s2) {
+      const t1 = new Set(s1.split(/\s+/).filter(Boolean));
+      const t2 = new Set(s2.split(/\s+/).filter(Boolean));
+      if (!t1.size || !t2.size) return 0;
+      const inter = [...t1].filter(x => t2.has(x)).sort();
+      const diff1 = [...t1].filter(x => !t2.has(x)).sort();
+      const diff2 = [...t2].filter(x => !t1.has(x)).sort();
+
+      const sect = inter.join(' ');
+      const c1 = [sect, ...diff1].filter(Boolean).join(' ');
+      const c2 = [sect, ...diff2].filter(Boolean).join(' ');
+
+      return Math.max(
+        fuzzRatio(sect, c1),
+        fuzzRatio(sect, c2),
+        fuzzRatio(c1, c2)
+      );
+    }
+
+    // Setara rapidfuzz.fuzz.partial_token_set_ratio
+    function fuzzPartialTokenSetRatio(s1, s2) {
+      const t1 = [...new Set(s1.split(/\s+/).filter(Boolean))];
+      const t2 = [...new Set(s2.split(/\s+/).filter(Boolean))];
+      if (!t1.length || !t2.length) return 0;
+      if (t1.some(x => t2.includes(x))) return 100;
+      let best = 0;
+      for (const a of t1) {
+        for (const b of t2) {
+          best = Math.max(best, fuzzPartialRatio(a, b));
+        }
+      }
+      return best;
+    }
+
+    // Setara rapidfuzz.fuzz.WRatio
+    function fuzzWRatio(s1, s2) {
+      const base = fuzzRatio(s1, s2);
+      const lenRatio = Math.max(s1.length, s2.length) / Math.max(1, Math.min(s1.length, s2.length));
+      if (lenRatio > 1.5) {
+        const p = fuzzPartialRatio(s1, s2) * (lenRatio > 8 ? 0.6 : 0.9);
+        const ts = fuzzTokenSetRatio(s1, s2) * 0.95;
+        return Math.max(base, p, ts);
+      }
+      return Math.max(base, fuzzTokenSetRatio(s1, s2) * 0.95);
+    }
+
+    function matchScore(query, target) {
+      const q = normalizeText(query);
+      const t = normalizeText(target);
+      if (!q || !t) return 0.0;
+
+      const qs = squashText(q);
+      const ts = squashText(t);
+      const sPartialSq = qs.length >= 4 ? fuzzPartialRatio(qs, ts) : 0;
+      const sToken = fuzzTokenSetRatio(q, t);
+      const sPtoken = fuzzPartialTokenSetRatio(q, t);
+      const sWratio = fuzzWRatio(q, t);
+
+      const qtoks = q.split(' ');
+      const ttoks = t.split(' ');
+      const hit = qtoks.filter(qt =>
+        ttoks.some(tt => fuzzRatio(qt, tt) >= 80 || (qt.length >= 4 && tt.includes(qt)))
+      ).length;
+      const cover = (100 * hit) / qtoks.length;
+
+      return Math.max(
+        sPartialSq * 0.95,
+        sToken * 0.9,
+        sPtoken * 0.85,
+        sWratio * 0.9,
+        qtoks.length > 1 ? cover * 0.95 : 0
+      );
+    }
+
+    function bestMatches(query, candidates, top = 5) {
+      if (!query || !candidates || !candidates.length) return [];
+      const scored = candidates
+        .map(c => ({ name: c, score: Math.round(matchScore(query, c) * 10) / 10 }))
+        .filter(m => m.score > 0);
+      scored.sort((a, b) => b.score - a.score);
+      return scored.slice(0, top);
+    }
+
+    function matchProject(raw, projects) {
+      if (!raw || !raw.trim()) return { autoRef: '', score: 0, sugg: [] };
+      const alias = getAlias('project', raw);
+      if (alias) {
+        return { autoRef: alias, score: 100, sugg: [{ name: alias, score: 100 }] };
+      }
+      const ms = bestMatches(raw, projects, 5);
+      if (ms.length && ms[0].score >= AUTO_ACCEPT) {
+        return { autoRef: ms[0].name, score: ms[0].score, sugg: ms };
+      }
+      return { autoRef: '', score: ms.length ? ms[0].score : 0, sugg: ms };
+    }
+
+    function matchItem(raw, materials) {
+      const alias = getAlias('item', raw);
+      if (alias) return { ref: alias, score: 100 };
+      if (!materials || !materials.length) return { ref: '', score: 0 };
+      const ms = bestMatches(raw, materials, 1);
+      if (ms.length && ms[0].score >= AUTO_ACCEPT) {
+        return { ref: ms[0].name, score: ms[0].score };
+      }
+      return { ref: '', score: ms.length ? ms[0].score : 0 };
+    }
+
+    // =========================================================================
+    // 4. PRA-PEMROSESAN CANVAS & OCR (Porting ocr.py + core.py)
+    // =========================================================================
+    const state = {
+      images: { nota: null, tf: null },
+      streams: { nota: null, tf: null },
+      currentItems: [],
+      refWorkbooks: { project: null, item: null },
+      subtotalManual: false,
+      dataViewMode: 'compact'
+    };
+
+    function preprocessImageToCanvas(dataUrl, mode = 'adaptive') {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const targetW = 1900;
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          const scale = targetW / Math.max(w, 1);
+          if (scale > 1.0 || scale < 0.6) {
+            w = Math.round(w * scale);
+            h = Math.round(h * scale);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+
+          // Konversi Grayscale + Peningkatan Kontras (Adaptive/Otsu style)
+          const imgData = ctx.getImageData(0, 0, w, h);
+          const d = imgData.data;
+          let sumLum = 0;
+          const grays = new Uint8Array(w * h);
+
+          for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+            grays[p] = g;
+            sumLum += g;
+          }
+
+          const meanLum = sumLum / Math.max(1, grays.length);
+          const threshold = Math.max(95, Math.min(185, meanLum * 0.88));
+
+          for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            let v = grays[p];
+            if (mode === 'contrast') {
+              // Peregangan kontras lembut agar teks tipis tetap terbaca
+              v = Math.max(0, Math.min(255, Math.round((v - meanLum) * 1.45 + meanLum)));
+            } else if (mode === 'threshold') {
+              v = v < threshold ? 0 : 255;
+            }
+            d[i] = d[i + 1] = d[i + 2] = v;
+          }
+          ctx.putImageData(imgData, 0, 0);
+          resolve(canvas);
+        };
+        img.onerror = reject;
+        img.src = dataUrl;
+      });
+    }
+
+    async function runTesseractOCR(dataUrl, labelPrefix) {
+      const canvas = await preprocessImageToCanvas(dataUrl, 'contrast');
+      const result = await Tesseract.recognize(canvas, 'ind+eng', {
+        logger: m => {
+          if (m.status === 'recognizing text') {
+            const pct = Math.round((m.progress || 0) * 100);
+            setProgress(pct, `${labelPrefix}: membaca teks (${pct}%)...`);
+          } else if (m.status) {
+            setProgress(15, `${labelPrefix}: ${m.status}...`);
+          }
+        }
+      });
+      return (result && result.data && result.data.text) ? result.data.text : '';
+    }
+
+    async function runGeminiOCR(dataUrl, kind, apiKey, model) {
+      const base64Data = dataUrl.split(',')[1];
+      const prompt = kind === 'nota'
+        ? `Ini foto nota/invoice/kwitansi pengeluaran dari Indonesia. Baca dengan teliti dan balas HANYA JSON:
+{"nama_pt_cv": "nama toko/perusahaan penjual (PT/CV/UD/TB dsb), kosong jika tidak ada",
+ "no_nota": "", "tanggal_beli": "YYYY-MM-DD atau kosong",
+ "items": [{"nama_barang": "", "qty": 0, "satuan": "", "harga_satuan": 0, "jumlah": 0}],
+ "subtotal": 0, "ppn": 0, "pph": 0, "total": 0}
+Angka rupiah tanpa titik/koma ribuan (contoh 1250000). subtotal = jumlah sebelum pajak; ppn = nilai rupiah PPN; pph = nilai rupiah PPh yang dipotong (0 jika tidak tertulis); total = angka total di nota. Jangan masukkan baris subtotal/PPN/diskon/tunai/kembalian sebagai item. Jangan mengarang; kosongkan jika tidak terbaca.`
+        : `Ini bukti transfer bank/m-banking/internet banking dari Indonesia. Baca dengan teliti dan balas HANYA JSON:
+{"tanggal_bayar": "YYYY-MM-DD atau kosong", "nominal": 0, "penerima": "nama penerima",
+ "bank": "bank tujuan/pengirim", "berita": "isi kolom berita/catatan/keterangan transfer apa adanya",
+ "nama_proyek_terbaca": "nama proyek/pekerjaan yang tertulis di berita/catatan, kosong jika tidak ada"}
+Nominal tanpa titik/koma ribuan. Jangan mengarang; kosongkan jika tidak terbaca.`;
+
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || 'gemini-2.5-flash')}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: 'image/jpeg', data: base64Data } }
+            ]
+          }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+        })
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const json = await resp.json();
+      const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      const parsed = JSON.parse(rawText);
+      return { data: Array.isArray(parsed) ? parsed[0] : parsed, rawJson: rawText };
+    }
+
+    function setProgress(pct, label) {
+      const box = document.getElementById('ocrProgressBox');
+      box.classList.remove('hidden');
+      document.getElementById('ocrProgressPct').textContent = `${pct}%`;
+      document.getElementById('ocrProgressLabel').textContent = label;
+      document.getElementById('ocrProgressBar').style.width = `${pct}%`;
+    }
+
+    async function runOcrScan() {
+      const notaImg = state.images.nota;
+      const tfImg = state.images.tf;
+      if (!notaImg && !tfImg) return;
+
+      const btn = document.getElementById('btnRunOcr');
+      btn.disabled = true;
+      setProgress(5, 'Memulai proses pembacaan gambar...');
+
+      const engine = document.getElementById('ocrEngineSelect').value;
+      const apiKey = document.getElementById('geminiApiKey').value.trim();
+      const model = document.getElementById('geminiModel').value.trim();
+
+      let notaData = { company: '', no_nota: '', tgl_beli: '', total: 0, items: [] };
+      let tfData = { tgl_bayar: '', nominal: 0, berita: '', penerima: '', pengirim: '', metode_bayar: '' };
+      let notaTxt = '';
+      let tfTxt = '';
+
+      try {
+        if (notaImg) {
+          let usedGemini = false;
+          if (engine === 'gemini' && apiKey) {
+            try {
+              setProgress(25, 'Membaca Nota dengan Gemini...');
+              const g = await runGeminiOCR(notaImg, 'nota', apiKey, model);
+              const d = g.data || {};
+              notaData = {
+                company: String(d.nama_pt_cv || '').trim(),
+                no_nota: String(d.no_nota || '').trim(),
+                tgl_beli: String(d.tanggal_beli || '').trim(),
+                total: Number(d.total) || 0,
+                subtotal: Number(d.subtotal) || null,
+                ppn: Number(d.ppn) || null,
+                pph: Number(d.pph) || null,
+                items: (d.items || []).map(it => ({
+                  nama_barang: String(it.nama_barang || '').trim(),
+                  qty: Number(it.qty) || 1,
+                  satuan: String(it.satuan || '').trim(),
+                  harga_satuan: Number(it.harga_satuan) || 0,
+                  jumlah: Number(it.jumlah) || 0
+                }))
+              };
+              notaTxt = g.rawJson;
+              usedGemini = true;
+            } catch (e) {
+              showToast(`Gemini Nota gagal (${e.message}), beralih ke Tesseract lokal.`, 'warn');
+            }
+          }
+          if (!usedGemini) {
+            notaTxt = await runTesseractOCR(notaImg, 'Nota');
+            notaData = parseNota(notaTxt);
+          }
+        }
+
+        if (tfImg) {
+          let usedGemini = false;
+          if (engine === 'gemini' && apiKey) {
+            try {
+              setProgress(65, 'Membaca Bukti Transfer dengan Gemini...');
+              const g = await runGeminiOCR(tfImg, 'transfer', apiKey, model);
+              const d = g.data || {};
+              const bankName = String(d.bank || '').trim();
+              tfData = {
+                tgl_bayar: String(d.tanggal_bayar || '').trim(),
+                nominal: Number(d.nominal) || 0,
+                berita: String(d.nama_proyek_terbaca || d.berita || '').trim(),
+                penerima: String(d.penerima || '').trim(),
+                pengirim: '',
+                metode_bayar: bankName ? (/^(transfer|tunai|cash|qris)/i.test(bankName) ? bankName : `Transfer ${bankName}`) : ''
+              };
+              tfTxt = g.rawJson;
+              usedGemini = true;
+            } catch (e) {
+              showToast(`Gemini Transfer gagal (${e.message}), beralih ke Tesseract lokal.`, 'warn');
+            }
+          }
+          if (!usedGemini) {
+            tfTxt = await runTesseractOCR(tfImg, 'Bukti Transfer');
+            tfData = parseTransfer(tfTxt);
+          }
+        }
+
+        setProgress(100, 'Selesai membaca gambar!');
+        setTimeout(() => document.getElementById('ocrProgressBox').classList.add('hidden'), 600);
+
+        populateScanForm(notaData, tfData, notaTxt, tfTxt);
+        showToast('Pembacaan selesai! Silakan periksa & lengkapi hasil sebelum disimpan.', 'success');
+      } catch (err) {
+        document.getElementById('ocrProgressBox').classList.add('hidden');
+        showToast(`Terjadi kesalahan OCR: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = !(state.images.nota || state.images.tf);
+      }
+    }
+
+    // =========================================================================
+    // 5. FORM VERIFIKASI, TABEL BARANG, & PENCOCOKAN PROYEK (app.py)
+    // =========================================================================
+    function openEmptyScanForm() {
+      populateScanForm(
+        { company: '', no_nota: '', tgl_beli: todayISO(), total: 0, items: [] },
+        { tgl_bayar: todayISO(), nominal: 0, berita: '', metode_bayar: '' },
+        '',
+        ''
+      );
+    }
+
+    function populateScanForm(nota, tf, notaTxt, tfTxt) {
+      const sec = document.getElementById('scanResultSection');
+      sec.classList.remove('hidden');
+
+      document.getElementById('inpCompany').value = nota.company || '';
+      document.getElementById('inpNoNota').value = nota.no_nota || '';
+      document.getElementById('inpCatatan').value = '';
+      document.getElementById('inpTglBeli').value = nota.tgl_beli || todayISO();
+      document.getElementById('inpTglBayar').value = tf.tgl_bayar || todayISO();
+      document.getElementById('inpMetodeBayar').value = tf.metode_bayar || '';
+      document.getElementById('inpTotalNota').value = nota.total || 0;
+      document.getElementById('inpNominalTf').value = tf.nominal || 0;
+      state.subtotalManual = !!nota.subtotal;
+      document.getElementById('inpSubtotal').value = nota.subtotal || '';
+      document.getElementById('inpPpn').value = nota.ppn || '';
+      document.getElementById('inpPph').value = nota.pph || '';
+      document.getElementById('inpPpnPct').value = '';
+      document.getElementById('inpPphPct').value = '';
+      document.getElementById('inpProjectRaw').value = tf.berita || '';
+      document.getElementById('rawTxtNota').value = notaTxt || '';
+      document.getElementById('rawTxtTf').value = tfTxt || '';
+
+      onProjectRawChange();
+
+      const materials = getReflist('item');
+      state.currentItems = (nota.items || []).map(it => {
+        const m = matchItem(it.nama_barang, materials);
+        return {
+          nama_raw: it.nama_barang || '',
+          nama_ref: m.ref || '',
+          qty: it.qty ?? 1,
+          satuan: it.satuan || '',
+          harga_satuan: it.harga_satuan ?? 0,
+          jumlah: it.jumlah ?? 0
+        };
+      });
+
+      if (state.currentItems.length === 0) {
+        state.currentItems.push({ nama_raw: '', nama_ref: '', qty: 1, satuan: '', harga_satuan: 0, jumlah: 0 });
+      }
+
+      renderItemsTable();
+      recalcMetrics();
+      if (nota.ppn) onTaxAmtInput('ppn');   // turunkan persen dari nilai Rp yang terbaca
+      if (nota.pph) onTaxAmtInput('pph');
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function reparseFromRawText() {
+      const notaTxt = document.getElementById('rawTxtNota').value;
+      const tfTxt = document.getElementById('rawTxtTf').value;
+      const nota = parseNota(notaTxt);
+      const tf = parseTransfer(tfTxt);
+      populateScanForm(nota, tf, notaTxt, tfTxt);
+      showToast('Data berhasil di-parse ulang dari teks mentah.', 'success');
+    }
+
+    function onProjectRawChange() {
+      const raw = document.getElementById('inpProjectRaw').value;
+      const projects = getReflist('project');
+      const { autoRef, score, sugg } = matchProject(raw, projects);
+
+      const sel = document.getElementById('selProjectRef');
+      const suggNames = sugg.map(m => m.name);
+      const restProjects = projects.filter(p => !suggNames.includes(p));
+      const orderedOpts = [...suggNames, ...restProjects];
+
+      sel.innerHTML = `<option value="">-- Pilih dari daftar proyek (${projects.length} referensi) --</option>` +
+        orderedOpts.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+
+      if (autoRef) {
+        sel.value = autoRef;
+        document.getElementById('inpProjectRefSearch').value = autoRef;
+      } else {
+        sel.value = '';
+        document.getElementById('inpProjectRefSearch').value = '';
+      }
+
+      const cap = document.getElementById('projectMatchCaption');
+      if (raw && projects.length > 0) {
+        if (autoRef) {
+          cap.innerHTML = `<span class="text-emerald-700 font-semibold">Cocok otomatis (skor ${score.toFixed(0)}).</span>`;
+        } else if (sugg.length > 0) {
+          const topStr = sugg.slice(0, 3).map(m => `<strong>${escapeHtml(m.name)}</strong> (${m.score.toFixed(0)})`).join(' | ');
+          cap.innerHTML = `<span class="text-amber-700">Belum yakin — pilih dari saran teratas: ${topStr}</span>`;
+        } else {
+          cap.textContent = 'Tidak ditemukan kecocokan di daftar referensi.';
+        }
+      } else {
+        cap.textContent = '';
+      }
+    }
+
+    function onProjectRefSelect(val) {
+      document.getElementById('inpProjectRefSearch').value = val;
+    }
+
+    function onProjectRefInput(val) {
+      const sel = document.getElementById('selProjectRef');
+      const projects = getReflist('project');
+      if (projects.includes(val)) {
+        sel.value = val;
+      }
+    }
+
+    function renderItemsTable() {
+      const tbody = document.getElementById('itemsTableBody');
+      tbody.innerHTML = state.currentItems.map((it, idx) => `
+        <tr class="hover:bg-slate-50/70">
+          <td class="p-1.5">
+            <input type="text" value="${escapeHtml(it.nama_raw)}" oninput="updateItemField(${idx}, 'nama_raw', this.value)"
+              placeholder="Nama barang di nota..." class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand" />
+          </td>
+          <td class="p-1.5">
+            <input type="text" list="materialRefDatalist" value="${escapeHtml(it.nama_ref)}" oninput="updateItemField(${idx}, 'nama_ref', this.value)"
+              placeholder="Referensi material..." class="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand" />
+          </td>
+          <td class="p-1.5">
+            <input type="number" step="0.01" value="${it.qty ?? ''}" oninput="updateItemNumeric(${idx}, 'qty', this.value)"
+              class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs text-right focus:outline-none focus:ring-2 focus:ring-brand" />
+          </td>
+          <td class="p-1.5">
+            <input type="text" value="${escapeHtml(it.satuan)}" oninput="updateItemField(${idx}, 'satuan', this.value)"
+              placeholder="pcs/sak" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand" />
+          </td>
+          <td class="p-1.5">
+            <input type="number" step="100" value="${it.harga_satuan ?? ''}" oninput="updateItemNumeric(${idx}, 'harga_satuan', this.value)"
+              class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs text-right focus:outline-none focus:ring-2 focus:ring-brand" />
+          </td>
+          <td class="p-1.5">
+            <input type="number" step="100" id="itemJumlah-${idx}" value="${it.jumlah ?? ''}" oninput="updateItemDirectJumlah(${idx}, this.value)"
+              class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs text-right font-semibold focus:outline-none focus:ring-2 focus:ring-brand" />
+          </td>
+          <td class="p-1.5 text-center">
+            <button type="button" onclick="removeItemRow(${idx})" title="Hapus baris" class="text-slate-400 hover:text-red-600 p-1 rounded-lg transition">✕</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function updateItemField(idx, field, val) {
+      state.currentItems[idx][field] = val;
+      if (field === 'nama_raw') {
+        const materials = getReflist('item');
+        const m = matchItem(val, materials);
+        if (m.ref && !state.currentItems[idx].nama_ref) {
+          state.currentItems[idx].nama_ref = m.ref;
+          renderItemsTable();
+        }
+      }
+    }
+
+    function updateItemNumeric(idx, field, val) {
+      const num = parseFloat(val);
+      state.currentItems[idx][field] = Number.isFinite(num) ? num : 0;
+      const q = Number(state.currentItems[idx].qty) || 0;
+      const h = Number(state.currentItems[idx].harga_satuan) || 0;
+      state.currentItems[idx].jumlah = Math.round(q * h);
+      const jInput = document.getElementById(`itemJumlah-${idx}`);
+      if (jInput) jInput.value = state.currentItems[idx].jumlah;
+      recalcMetrics();
+    }
+
+    function updateItemDirectJumlah(idx, val) {
+      const num = parseFloat(val);
+      state.currentItems[idx].jumlah = Number.isFinite(num) ? num : 0;
+      recalcMetrics();
+    }
+
+    function addItemRow() {
+      state.currentItems.push({ nama_raw: '', nama_ref: '', qty: 1, satuan: '', harga_satuan: 0, jumlah: 0 });
+      renderItemsTable();
+    }
+
+    function removeItemRow(idx) {
+      state.currentItems.splice(idx, 1);
+      renderItemsTable();
+      recalcMetrics();
+    }
+
+    // ---- Pajak: Subtotal, PPN (+), PPh (−), Total setelah pajak
+    function numVal(id) { return Number(document.getElementById(id).value) || 0; }
+    function taxEls(kind) {
+      return kind === 'ppn'
+        ? { amt: document.getElementById('inpPpn'), pct: document.getElementById('inpPpnPct') }
+        : { amt: document.getElementById('inpPph'), pct: document.getElementById('inpPphPct') };
+    }
+    // Jika persen terisi, nilai Rp = subtotal x persen
+    function updateTaxFromPct(kind) {
+      const { amt, pct } = taxEls(kind);
+      if (pct.value === '') return;
+      amt.value = Math.round(numVal('inpSubtotal') * (Number(pct.value) || 0) / 100);
+    }
+    function onTaxPctInput(kind) { updateTaxFromPct(kind); recalcMetrics(); }
+    // Jika nilai Rp diketik, persen diturunkan otomatis
+    function onTaxAmtInput(kind) {
+      const { amt, pct } = taxEls(kind);
+      const sub = numVal('inpSubtotal');
+      const v = Number(amt.value) || 0;
+      pct.value = (sub > 0 && v > 0) ? String(Math.round(v / sub * 10000) / 100) : '';
+      recalcMetrics();
+    }
+    function setTaxPct(kind, value) {
+      const { amt, pct } = taxEls(kind);
+      pct.value = value;
+      if (value === '') amt.value = '';
+      onTaxPctInput(kind);
+    }
+    function onSubtotalInput() {
+      state.subtotalManual = true;
+      updateTaxFromPct('ppn');
+      updateTaxFromPct('pph');
+      recalcMetrics();
+    }
+
+    function recalcMetrics() {
+      const itemSum = state.currentItems.reduce((acc, it) => acc + (Number(it.jumlah) || 0), 0);
+
+      // Subtotal ikut jumlah barang selama tidak diubah/diisi manual
+      if (!state.subtotalManual) {
+        document.getElementById('inpSubtotal').value = itemSum > 0 ? Math.round(itemSum * 100) / 100 : '';
+        updateTaxFromPct('ppn');
+        updateTaxFromPct('pph');
+      }
+
+      const subtotal = numVal('inpSubtotal');
+      const ppn = numVal('inpPpn');
+      const pph = numVal('inpPph');
+      const totalNota = numVal('inpTotalNota');
+      const nominalTf = numVal('inpNominalTf');
+      const hasTax = subtotal > 0 || ppn > 0 || pph > 0;
+      const totalNet = hasTax ? Math.round(subtotal + ppn - pph) : 0;
+
+      document.getElementById('inpTotalNet').value = hasTax ? totalNet : '';
+      document.getElementById('metricItemSum').textContent = fmtRp(itemSum);
+      document.getElementById('metricTotalNota').textContent = fmtRp(totalNota);
+      document.getElementById('metricNominalTf').textContent = fmtRp(nominalTf);
+      document.getElementById('metricTotalNet').textContent = hasTax ? fmtRp(totalNet) : 'Rp 0';
+
+      // Peringatan 1: jumlah barang vs subtotal / total nota
+      const warnNota = document.getElementById('warnDiffNota');
+      const warnNotaText = document.getElementById('warnDiffNotaText');
+      let showNota = false;
+      if (state.subtotalManual && subtotal > 0) {
+        if (Math.abs(itemSum - subtotal) > 1) {
+          showNota = true;
+          warnNotaText.textContent = 'Jumlah semua barang tidak sama dengan subtotal sebelum pajak (mungkin ada diskon atau baris yang salah terbaca).';
+        }
+      } else if (totalNota > 0 && ppn === 0 && pph === 0 && Math.abs(itemSum - totalNota) > 1) {
+        showNota = true;
+        warnNotaText.textContent = 'Jumlah barang tidak sama dengan total nota (mungkin ada PPN/diskon, isi kolom PPN jika ada, atau ada baris yang salah terbaca).';
+      }
+      warnNota.classList.toggle('hidden', !showNota);
+
+      // Peringatan 2: Subtotal + PPN (− PPh) vs total nota
+      const warnTax = document.getElementById('warnTax');
+      let showTax = false;
+      if (totalNota > 0 && hasTax) {
+        const gross = subtotal + ppn;
+        const net = gross - pph;
+        if (Math.abs(gross - totalNota) > 1 && Math.abs(net - totalNota) > 1) {
+          showTax = true;
+          document.getElementById('warnTaxText').textContent =
+            `Subtotal + PPN = ${fmtRp(gross)}${pph > 0 ? ` (setelah PPh ${fmtRp(net)})` : ''}, tidak sama dengan total nota ${fmtRp(totalNota)}. Cek lagi angka subtotal, PPN, dan PPh.`;
+        }
+      }
+      warnTax.classList.toggle('hidden', !showTax);
+
+      // Peringatan 3: nominal transfer harus sama dengan total nota ATAU total setelah pajak
+      const warnTf = document.getElementById('warnDiffTf');
+      const targets = [totalNota, totalNet].filter(x => x > 0);
+      const tfOk = targets.some(x => Math.abs(x - nominalTf) <= 1);
+      warnTf.classList.toggle('hidden', !(nominalTf > 0 && targets.length > 0 && !tfOk));
+    }
+
+    function saveCurrentReceipt() {
+      const company = document.getElementById('inpCompany').value.trim();
+      const noNota = document.getElementById('inpNoNota').value.trim();
+      const catatan = document.getElementById('inpCatatan').value.trim();
+      const tglBeli = document.getElementById('inpTglBeli').value;
+      const tglBayar = document.getElementById('inpTglBayar').value;
+      const metodeBayar = document.getElementById('inpMetodeBayar').value.trim();
+      const totalNota = Number(document.getElementById('inpTotalNota').value) || null;
+      const nominalTf = Number(document.getElementById('inpNominalTf').value) || null;
+      const subtotalV = numVal('inpSubtotal');
+      const ppnV = numVal('inpPpn');
+      const pphV = numVal('inpPph');
+      const hasTaxV = subtotalV > 0 || ppnV > 0 || pphV > 0;
+      const projectRaw = document.getElementById('inpProjectRaw').value.trim();
+      const projectRef = (document.getElementById('inpProjectRefSearch').value || document.getElementById('selProjectRef').value || '').trim();
+
+      const validItems = state.currentItems
+        .filter(it => (it.nama_raw || '').trim() !== '')
+        .map(it => ({
+          nama_raw: it.nama_raw.trim(),
+          nama_ref: (it.nama_ref || '').trim(),
+          qty: Number.isFinite(Number(it.qty)) ? Number(it.qty) : null,
+          satuan: (it.satuan || '').trim(),
+          harga_satuan: Number.isFinite(Number(it.harga_satuan)) ? Number(it.harga_satuan) : null,
+          jumlah: Number.isFinite(Number(it.jumlah)) ? Number(it.jumlah) : null
+        }));
+
+      const rid = saveReceiptToStorage(
+        {
+          company, no_nota: noNota, project_ref: projectRef, project_raw: projectRaw,
+          tgl_beli: tglBeli, metode_bayar: metodeBayar, tgl_bayar: tglBayar, total: totalNota, nominal_tf: nominalTf, catatan,
+          subtotal: hasTaxV ? subtotalV : null, ppn: hasTaxV ? ppnV : null, pph: hasTaxV ? pphV : null,
+          total_net: hasTaxV ? Math.round(subtotalV + ppnV - pphV) : null
+        },
+        validItems
+      );
+
+      resetScanForm();
+      updateHeaderBadges();
+      renderAliasList();
+      renderQuickExpenseTable();
+      renderSavedTable();
+      showToast(`Tersimpan (ID ${rid}) — ${validItems.length} barang/jasa.`, 'success');
+    }
+
+    function resetScanForm() {
+      clearImage('nota');
+      clearImage('tf');
+      document.getElementById('scanResultSection').classList.add('hidden');
+      state.currentItems = [];
+      state.subtotalManual = false;
+    }
+
+    // =========================================================================
+    // 7. TAB 2: DATA TERSIMPAN & TABEL PENGELUARAN (Ringkas 7 Kolom & Lengkap)
+    // =========================================================================
+    function switchDataViewMode(mode) {
+      state.dataViewMode = mode;
+      ['compact', 'full', 'nota'].forEach(m => {
+        const b = document.getElementById(`viewBtn-${m}`);
+        if (!b) return;
+        b.classList.toggle('active', m === mode);
+        b.classList.toggle('text-slate-600', m !== mode);
+      });
+      renderSavedTable();
+    }
+
+    function buildCompactExpenseRowHtml(row) {
+      const matRef = (row["Nama Barang/Jasa (Referensi)"] || '').trim();
+      const matRaw = (row["Nama Barang/Jasa (Di Nota)"] || '').trim();
+      const matHtml = matRef
+        ? `<div class="font-semibold text-slate-900">${escapeHtml(matRef)}</div>${matRaw && matRaw !== matRef ? `<div class="text-[11px] text-slate-400">Nota: ${escapeHtml(matRaw)}</div>` : ''}`
+        : `<div class="font-medium text-slate-900">${escapeHtml(matRaw || '-')}</div>`;
+
+      const qtyVal = row["Qty"];
+      const satVal = (row["Satuan"] || '').trim();
+      const qtyHtml = (qtyVal !== null && qtyVal !== '' && qtyVal !== undefined)
+        ? `${escapeHtml(String(qtyVal))}${satVal ? ' ' + escapeHtml(satVal) : ''}`
+        : '-';
+
+      const projRef = (row["Nama Proyek (Referensi)"] || '').trim();
+      const projRaw = (row["Nama Proyek (Di Transfer)"] || '').trim();
+      const projHtml = projRef
+        ? `<div class="font-medium text-slate-800">${escapeHtml(projRef)}</div>${projRaw && projRaw !== projRef ? `<div class="text-[11px] text-slate-400">TF: ${escapeHtml(projRaw)}</div>` : ''}`
+        : `<span class="text-slate-700">${escapeHtml(projRaw || '-')}</span>`;
+
+      return `
+        <tr class="hover:bg-slate-50/90 transition">
+          <td class="py-2.5 px-3 whitespace-normal min-w-[200px] max-w-[300px]">${matHtml}</td>
+          <td class="py-2.5 px-3 text-right font-medium text-slate-700">${qtyHtml}</td>
+          <td class="py-2.5 px-3 text-right font-bold text-slate-900">${row["Jumlah"] !== null && row["Jumlah"] !== '' ? fmtRp(row["Jumlah"]) : '-'}</td>
+          <td class="py-2.5 px-3 font-medium text-slate-800">${escapeHtml(row["Nama PT/CV"] || '-')}</td>
+          <td class="py-2.5 px-3 whitespace-normal min-w-[180px] max-w-[280px]">${projHtml}</td>
+          <td class="py-2.5 px-3">${fmtPaymentBadge(row["Bayar Pakai Apa"])}</td>
+          <td class="py-2.5 px-3 font-medium text-slate-700">${fmtDateID(row["Tanggal Bayar"])}</td>
+        </tr>
+      `;
+    }
+
+    function renderQuickExpenseTable() {
+      const df = allRows();
+      const emptyEl = document.getElementById('quickExpenseEmpty');
+      const wrapEl = document.getElementById('quickExpenseWrap');
+      const bodyEl = document.getElementById('quickExpenseBody');
+      if (!emptyEl || !wrapEl || !bodyEl) return;
+
+      if (df.length === 0) {
+        emptyEl.classList.remove('hidden');
+        wrapEl.classList.add('hidden');
+        return;
+      }
+      emptyEl.classList.add('hidden');
+      wrapEl.classList.remove('hidden');
+      bodyEl.innerHTML = df.slice(0, 10).map(buildCompactExpenseRowHtml).join('');
+    }
+
+    function renderSavedTable() {
+      const df = allRows();
+      const q = (document.getElementById('searchSavedInput').value || '').trim().toLowerCase();
+
+      const uniqueNotes = new Set(df.map(r => r["ID"])).size;
+      document.getElementById('savedDataTitle').textContent = `Tabel Pengeluaran (${uniqueNotes} nota, ${df.length} baris)`;
+
+      const headTr = document.getElementById('savedTableHead');
+      const tbody = document.getElementById('savedTableBody');
+
+      if (df.length === 0) {
+        document.getElementById('emptyDataNotice').classList.remove('hidden');
+        document.getElementById('savedTableContainer').classList.add('hidden');
+        document.getElementById('filteredTotalMetric').textContent = 'Rp 0';
+        return;
+      }
+
+      document.getElementById('emptyDataNotice').classList.add('hidden');
+      document.getElementById('savedTableContainer').classList.remove('hidden');
+
+      if (state.dataViewMode === 'nota') { renderNotaTaxView(q); return; }
+
+      const filtered = q
+        ? df.filter(row => COLUMNS.some(c => String(row[c] ?? '').toLowerCase().includes(q)))
+        : df;
+
+      if (state.dataViewMode === 'compact') {
+        headTr.innerHTML = `
+          <th class="py-2.5 px-3 font-semibold">Nama Material / Jasa</th>
+          <th class="py-2.5 px-3 font-semibold text-right">Qty</th>
+          <th class="py-2.5 px-3 font-semibold text-right">Jumlah Harga</th>
+          <th class="py-2.5 px-3 font-semibold">Nama PT</th>
+          <th class="py-2.5 px-3 font-semibold">Nama Proyek</th>
+          <th class="py-2.5 px-3 font-semibold">Bayar Pakai Apa</th>
+          <th class="py-2.5 px-3 font-semibold">Tanggal Bayar</th>
+        `;
+        tbody.innerHTML = filtered.map(buildCompactExpenseRowHtml).join('');
+      } else {
+        headTr.innerHTML = COLUMNS.map(c => `<th class="py-2.5 px-3 font-semibold">${escapeHtml(c)}</th>`).join('');
+        const moneyCols = new Set(["Harga Satuan", "Jumlah", "Total Nota", "Subtotal (Sebelum Pajak)", "PPN", "PPh", "Total Setelah Pajak", "Nominal Transfer"]);
+        tbody.innerHTML = filtered.map(row => `
+          <tr class="hover:bg-slate-50">
+            ${COLUMNS.map(col => {
+              const val = row[col];
+              if (col === 'Bayar Pakai Apa') {
+                return `<td class="py-2 px-3">${fmtPaymentBadge(val)}</td>`;
+              }
+              if (col === 'Tanggal Bayar' || col === 'Tanggal Beli') {
+                return `<td class="py-2 px-3">${fmtDateID(val)}</td>`;
+              }
+              const disp = moneyCols.has(col) ? (val !== null && val !== '' ? fmtRp(val) : '-') : escapeHtml(String(val ?? ''));
+              const align = (moneyCols.has(col) || col === 'Qty' || col === 'ID') ? 'text-right' : 'text-left';
+              return `<td class="py-2 px-3 ${align}">${disp}</td>`;
+            }).join('')}
+          </tr>
+        `).join('');
+      }
+
+      const sumFiltered = filtered.reduce((acc, r) => acc + (Number(r["Jumlah"]) || 0), 0);
+      document.getElementById('filteredTotalMetric').textContent = fmtRp(sumFiltered);
+    }
+
+    // Tampilan "Per Nota (Pajak)": satu baris per nota, lengkap dengan PPN, PPh, dan total setelah pajak
+    function renderNotaTaxView(q) {
+      const headTr = document.getElementById('savedTableHead');
+      const tbody = document.getElementById('savedTableBody');
+      const allItems = getItems();
+      let recs = [...getReceipts()].sort((a, b) => b.id - a.id).map(r => {
+        const itemSum = allItems.filter(i => i.receipt_id === r.id).reduce((a, i) => a + (Number(i.jumlah) || 0), 0);
+        return { r, sub: r.subtotal ?? itemSum, net: r.total_net ?? r.total ?? itemSum };
+      });
+      if (q) {
+        recs = recs.filter(x => [x.r.company, x.r.no_nota, x.r.project_ref, x.r.project_raw, x.r.catatan, x.r.metode_bayar]
+          .some(v => String(v ?? '').toLowerCase().includes(q)));
+      }
+      headTr.innerHTML = ['ID', 'Nama PT/CV', 'No Nota', 'Nama Proyek', 'Tanggal Beli', 'Tanggal Bayar',
+        'Subtotal (Sebelum Pajak)', 'PPN (+)', 'PPh (−)', 'Total Setelah Pajak', 'Nominal Transfer']
+        .map((c, i) => `<th class="py-2.5 px-3 font-semibold ${i >= 6 ? 'text-right' : ''}">${escapeHtml(c)}</th>`).join('');
+      tbody.innerHTML = recs.map(({ r, sub, net }) => `
+        <tr class="hover:bg-slate-50">
+          <td class="py-2 px-3 text-right">${escapeHtml(String(r.id))}</td>
+          <td class="py-2 px-3 font-medium text-slate-800">${escapeHtml(r.company || '-')}</td>
+          <td class="py-2 px-3">${escapeHtml(r.no_nota || '-')}</td>
+          <td class="py-2 px-3 whitespace-normal min-w-[180px] max-w-[280px]">${escapeHtml(r.project_ref || r.project_raw || '-')}</td>
+          <td class="py-2 px-3">${fmtDateID(r.tgl_beli)}</td>
+          <td class="py-2 px-3">${fmtDateID(r.tgl_bayar)}</td>
+          <td class="py-2 px-3 text-right">${fmtRp(sub)}</td>
+          <td class="py-2 px-3 text-right">${r.ppn ? '+ ' + fmtRp(r.ppn) : '-'}</td>
+          <td class="py-2 px-3 text-right">${r.pph ? '− ' + fmtRp(r.pph) : '-'}</td>
+          <td class="py-2 px-3 text-right font-bold text-slate-900">${fmtRp(net)}</td>
+          <td class="py-2 px-3 text-right">${r.nominal_tf ? fmtRp(r.nominal_tf) : '-'}</td>
+        </tr>`).join('');
+      document.getElementById('savedDataTitle').textContent = `Tabel Pengeluaran (${recs.length} nota, tampilan per nota)`;
+      document.getElementById('filteredTotalMetric').textContent = fmtRp(recs.reduce((a, x) => a + (Number(x.net) || 0), 0));
+    }
+
+    function handleDeleteReceipt() {
+      const rid = parseInt(document.getElementById('deleteReceiptIdInput').value, 10);
+      if (!rid || rid <= 0) {
+        showToast('Masukkan ID nota yang valid untuk dihapus.', 'warn');
+        return;
+      }
+      openConfirm(
+        'Hapus Nota',
+        `Yakin ingin menghapus seluruh data untuk Nota ID ${rid}? Tindakan ini tidak dapat dibatalkan.`,
+        () => {
+          deleteReceiptFromStorage(rid);
+          document.getElementById('deleteReceiptIdInput').value = '';
+          renderSavedTable();
+          renderQuickExpenseTable();
+          updateHeaderBadges();
+          showToast(`Nota ID ${rid} telah dihapus.`, 'success');
+        }
+      );
+    }
+
+    // =========================================================================
+    // 8. TAB 3: FILE REFERENSI (SheetJS Reader & Header Guesser)
+    // =========================================================================
+    function handleRefFileUpload(kind, inputEl) {
+      const file = inputEl.files && inputEl.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const wb = XLSX.read(data, { type: 'array' });
+          state.refWorkbooks[kind] = wb;
+
+          const sheetSel = document.getElementById(`refSheet-${kind}`);
+          sheetSel.innerHTML = wb.SheetNames.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+          const sheetWrap = document.getElementById(`refSheetWrap-${kind}`);
+          if (wb.SheetNames.length > 1) sheetWrap.classList.remove('hidden');
+          else sheetWrap.classList.add('hidden');
+
+          // Tebak baris header (guess_header_row di matcher.py)
+          const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+          let bestRow = 0, bestN = -1;
+          for (let i = 0; i < Math.min(15, aoa.length); i++) {
+            const row = (aoa[i] || []).map(x => String(x).trim());
+            const n = row.filter(x => x && !/^[\d.,\- ]+$/.test(x)).length;
+            if (n > bestN) { bestN = n; bestRow = i; }
+          }
+          document.getElementById(`refHeaderRow-${kind}`).value = bestRow + 1;
+          document.getElementById(`refConfig-${kind}`).classList.remove('hidden');
+          onRefSheetOrHeaderChange(kind);
+        } catch (err) {
+          showToast(`File tidak bisa dibaca: ${err.message}`, 'error');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function onRefSheetOrHeaderChange(kind) {
+      const wb = state.refWorkbooks[kind];
+      if (!wb) return;
+      const sheetName = document.getElementById(`refSheet-${kind}`).value || wb.SheetNames[0];
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
+      const hdrIdx = Math.max(0, (parseInt(document.getElementById(`refHeaderRow-${kind}`).value, 10) || 1) - 1);
+      const rawCols = aoa[hdrIdx] || [];
+
+      const seen = {};
+      const cols = rawCols.map((c, i) => {
+        const base = String(c).trim() || `Kolom${i + 1}`;
+        seen[base] = (seen[base] || 0) + 1;
+        return seen[base] === 1 ? base : `${base}_${seen[base]}`;
+      });
+
+      const colSel = document.getElementById(`refCol-${kind}`);
+      colSel.innerHTML = cols.map((c, idx) => `<option value="${idx}">${escapeHtml(c)}</option>`).join('');
+
+      // Tebak kolom proyek/nama (guess_project_column di core.py)
+      const keys = kind === 'project' ? ['proyek', 'project', 'pekerjaan', 'nama pek', 'job', 'nama'] : ['material', 'barang', 'item', 'nama', 'deskripsi'];
+      let pickedIdx = 0;
+      for (const k of keys) {
+        const found = cols.findIndex(c => c.toLowerCase().includes(k));
+        if (found >= 0) { pickedIdx = found; break; }
+      }
+      colSel.value = String(pickedIdx);
+      onRefColChange(kind);
+    }
+
+    function extractRefColumnValues(kind) {
+      const wb = state.refWorkbooks[kind];
+      if (!wb) return { colName: '', values: [] };
+      const sheetName = document.getElementById(`refSheet-${kind}`).value || wb.SheetNames[0];
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
+      const hdrIdx = Math.max(0, (parseInt(document.getElementById(`refHeaderRow-${kind}`).value, 10) || 1) - 1);
+      const colIdx = parseInt(document.getElementById(`refCol-${kind}`).value, 10) || 0;
+      const colName = String((aoa[hdrIdx] || [])[colIdx] || `Kolom${colIdx + 1}`).trim();
+
+      const seen = new Set();
+      const values = [];
+      for (let r = hdrIdx + 1; r < aoa.length; r++) {
+        const v = String((aoa[r] || [])[colIdx] || '').trim();
+        if (v && !['nan', 'none', 'null'].includes(v.toLowerCase()) && !seen.has(v)) {
+          seen.add(v);
+          values.push(v);
+        }
+      }
+      return { colName, values };
+    }
+
+    function onRefColChange(kind) {
+      const { colName, values } = extractRefColumnValues(kind);
+      document.getElementById(`refPreviewHead-${kind}`).innerHTML = `<th class="py-2 px-3 font-semibold">${escapeHtml(colName)}</th>`;
+      document.getElementById(`refPreviewBody-${kind}`).innerHTML = values.slice(0, 8)
+        .map(v => `<tr><td class="py-1.5 px-3 text-slate-700">${escapeHtml(v)}</td></tr>`).join('');
+      document.getElementById(`refFoundCount-${kind}`).textContent = `${values.length} nama ditemukan.`;
+    }
+
+    function saveRefValues(kind) {
+      const { values } = extractRefColumnValues(kind);
+      if (!values.length) {
+        showToast('Tidak ada nama ditemukan pada kolom yang dipilih.', 'warn');
+        return;
+      }
+      setReflist(kind, values);
+      showToast(`Tersimpan ${values.length} referensi ${kind === 'project' ? 'proyek' : 'material'}.`, 'success');
+    }
+
+    function runTestMatch(kind) {
+      const q = document.getElementById(`testMatchInput-${kind}`).value;
+      const box = document.getElementById(`testMatchResult-${kind}`);
+      const list = getReflist(kind);
+      if (!q || !list.length) {
+        box.innerHTML = '';
+        return;
+      }
+      const matches = bestMatches(q, list, 5);
+      if (!matches.length) {
+        box.innerHTML = '<div class="text-slate-400">Tidak ada kandidat cocok.</div>';
+        return;
+      }
+      box.innerHTML = matches.map(m =>
+        `<div class="py-0.5"><strong class="text-brand">${m.score.toFixed(0)}</strong> — ${escapeHtml(m.name)}</div>`
+      ).join('');
+    }
+
+    function renderAliasList() {
+      const aliases = getAliases();
+      const entries = [];
+      Object.entries(aliases.project || {}).forEach(([k, v]) => entries.push({ kind: 'Proyek', raw: k, ref: v }));
+      Object.entries(aliases.item || {}).forEach(([k, v]) => entries.push({ kind: 'Barang', raw: k, ref: v }));
+
+      document.getElementById('aliasCountBadge').textContent = entries.length;
+      const box = document.getElementById('aliasListContainer');
+      if (!entries.length) {
+        box.innerHTML = '<div class="p-3 text-slate-400">Belum ada alias yang dipelajari.</div>';
+        return;
+      }
+      box.innerHTML = entries.map(e => `
+        <div class="px-3 py-2 flex items-center justify-between gap-2">
+          <div><span class="font-semibold text-brand">[${e.kind}]</span> <code>${escapeHtml(e.raw)}</code> → <strong>${escapeHtml(e.ref)}</strong></div>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // 9. TAB 4: EKSPOR EXCEL (2 SHEET), CSV, BACKUP JSON, & GOOGLE SHEETS
+    // =========================================================================
+    function downloadExcel() {
+      const df = allRows();
+      if (!df.length) {
+        showToast('Belum ada data untuk diekspor.', 'warn');
+        return;
+      }
+      const wb = XLSX.utils.book_new();
+
+      // Sheet 1: Data Nota (17 kolom persis storage.py)
+      const ws1 = XLSX.utils.json_to_sheet(df, { header: COLUMNS });
+      ws1['!cols'] = COLUMNS.map(col => ({ wch: Math.min(45, Math.max(col.length + 4, 15)) }));
+      XLSX.utils.book_append_sheet(wb, ws1, 'Data Nota');
+
+      // Sheet 2: Ringkasan Proyek — dihitung per NOTA (bukan per baris barang) agar pajak tidak terhitung ganda
+      const mapProyek = new Map();
+      const itemsAll = getItems();
+      for (const r of getReceipts()) {
+        const itemSum = itemsAll.filter(i => i.receipt_id === r.id).reduce((a, i) => a + (Number(i.jumlah) || 0), 0);
+        const proyek = (r.project_ref || '').trim() || (r.project_raw || '').trim() || '(Tanpa Proyek)';
+        const acc = mapProyek.get(proyek) || { n: 0, sub: 0, ppn: 0, pph: 0, net: 0 };
+        acc.n += 1;
+        acc.sub += r.subtotal ?? itemSum;
+        acc.ppn += r.ppn ?? 0;
+        acc.pph += r.pph ?? 0;
+        acc.net += r.total_net ?? r.total ?? itemSum;
+        mapProyek.set(proyek, acc);
+      }
+      const summHeader = ["Proyek", "Jumlah Nota", "Total Sebelum Pajak", "PPN", "PPh", "Total Setelah Pajak"];
+      const summRows = Array.from(mapProyek.entries()).map(([Proyek, a]) => ({
+        "Proyek": Proyek, "Jumlah Nota": a.n, "Total Sebelum Pajak": a.sub, "PPN": a.ppn, "PPh": a.pph, "Total Setelah Pajak": a.net
+      }));
+      const ws2 = XLSX.utils.json_to_sheet(summRows, { header: summHeader });
+      ws2['!cols'] = [{ wch: 55 }, { wch: 12 }, { wch: 22 }, { wch: 18 }, { wch: 18 }, { wch: 22 }];
+      XLSX.utils.book_append_sheet(wb, ws2, 'Ringkasan Proyek');
+
+      XLSX.writeFile(wb, 'data_nota.xlsx');
+      showToast('File data_nota.xlsx (2 sheet) berhasil diunduh.', 'success');
+    }
+
+    function downloadCsv() {
+      const df = allRows();
+      if (!df.length) {
+        showToast('Belum ada data untuk diekspor.', 'warn');
+        return;
+      }
+      const ws = XLSX.utils.json_to_sheet(df, { header: COLUMNS });
+      const csv = XLSX.utils.sheet_to_csv(ws);
+      // UTF-8 BOM (\uFEFF) agar Excel Indonesia membaca benar (storage.py: utf-8-sig)
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+      triggerBlobDownload(blob, 'data_nota.csv');
+      showToast('File data_nota.csv berhasil diunduh.', 'success');
+    }
+
+    function downloadJsonBackup() {
+      const payload = {
+        exported_at: nowTimestamp(),
+        receipts: getReceipts(),
+        items: getItems(),
+        aliases: getAliases(),
+        reflist_project: getReflist('project'),
+        reflist_item: getReflist('item'),
+        next_id: loadJSON(STORAGE_KEYS.NEXT_ID, 1)
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      triggerBlobDownload(blob, `backup_nota_${todayISO()}.json`);
+      showToast('Backup database JSON berhasil diunduh.', 'success');
+    }
+
+    function restoreJsonBackup(inputEl) {
+      const file = inputEl.files && inputEl.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (!Array.isArray(data.receipts) || !Array.isArray(data.items)) {
+            throw new Error('Format file backup tidak valid.');
+          }
+          saveJSON(STORAGE_KEYS.RECEIPTS, data.receipts);
+          saveJSON(STORAGE_KEYS.ITEMS, data.items);
+          if (data.aliases) saveJSON(STORAGE_KEYS.ALIASES, data.aliases);
+          if (Array.isArray(data.reflist_project)) saveJSON(STORAGE_KEYS.REFLIST_PROJECT, data.reflist_project);
+          if (Array.isArray(data.reflist_item)) saveJSON(STORAGE_KEYS.REFLIST_ITEM, data.reflist_item);
+          if (data.next_id) saveJSON(STORAGE_KEYS.NEXT_ID, data.next_id);
+
+          refreshAllRefUI();
+          renderSavedTable();
+          renderQuickExpenseTable();
+          updateHeaderBadges();
+          showToast(`Berhasil memulihkan ${data.receipts.length} nota dari backup!`, 'success');
+        } catch (err) {
+          showToast(`Gagal memulihkan backup: ${err.message}`, 'error');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    async function pushToGoogleSheets() {
+      const df = allRows();
+      if (!df.length) {
+        showToast('Belum ada data untuk dikirim ke Google Sheets.', 'warn');
+        return;
+      }
+      const credInput = document.getElementById('gsCredsOrUrl').value.trim();
+      const sheetName = document.getElementById('gsSheetName').value.trim() || 'Data Nota';
+
+      if (!credInput) {
+        showToast('Masukkan URL Google Apps Script Web App terlebih dahulu.', 'warn');
+        return;
+      }
+
+      const values = [COLUMNS, ...df.map(r => COLUMNS.map(c => r[c] ?? ''))];
+
+      if (credInput.startsWith('http')) {
+        try {
+          await fetch(credInput, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ worksheet: sheetName, values })
+          });
+          showToast(`Data (${df.length} baris) telah dikirim ke Google Sheets (${sheetName}).`, 'success');
+        } catch (err) {
+          showToast(`Gagal mengirim ke Google Sheets: ${err.message}`, 'error');
+        }
+      } else {
+        showToast('Kredensial JSON Service Account terdeteksi. Di lingkungan browser tanpa backend Python, gunakan Opsi A (URL Google Apps Script Web App) atau jalankan skrip Python asli Anda.', 'warn');
+      }
+    }
+
+    function triggerBlobDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // =========================================================================
+    // 10. NAVIGASI TAB, UI HELPERS, & INISIALISASI
+    // =========================================================================
+    function switchMainTab(tab) {
+      ['scan', 'data', 'ref', 'export'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+        document.getElementById(`tabBtn-${t}`).classList.toggle('active', t === tab);
+      });
+      if (tab === 'data') renderSavedTable();
+      if (tab === 'ref') {
+        refreshAllRefUI();
+        renderAliasList();
+      }
+    }
+
+    function refreshAllRefUI() {
+      const projects = getReflist('project');
+      const materials = getReflist('item');
+
+      document.getElementById('refCount-project').textContent = `Tersimpan: ${projects.length} item`;
+      document.getElementById('refCount-item').textContent = `Tersimpan: ${materials.length} item`;
+
+      const banner = document.getElementById('noRefBanner');
+      if (projects.length === 0) banner.classList.remove('hidden');
+      else banner.classList.add('hidden');
+
+      document.getElementById('projectRefDatalist').innerHTML = projects
+        .map(p => `<option value="${escapeHtml(p)}"></option>`).join('');
+      document.getElementById('materialRefDatalist').innerHTML = materials
+        .map(m => `<option value="${escapeHtml(m)}"></option>`).join('');
+
+      updateHeaderBadges();
+    }
+
+    function updateHeaderBadges() {
+      const receipts = getReceipts();
+      const projects = getReflist('project');
+      document.getElementById('badgeStats').textContent = `${receipts.length} Nota • ${projects.length} Proyek Ref`;
+    }
+
+    function updateEngineBadge() {
+      const val = document.getElementById('ocrEngineSelect').value;
+      const badge = document.getElementById('ocrEngineBadge');
+      if (val === 'gemini') {
+        badge.textContent = 'Gemini Flash + Fallback Lokal';
+        badge.className = 'text-xs font-normal px-2 py-0.5 rounded-md bg-blue-50 text-brand border border-blue-200';
+      } else {
+        badge.textContent = 'Lokal (Tesseract.js)';
+        badge.className = 'text-xs font-normal px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200';
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const colors = {
+        success: 'bg-emerald-700 text-white border-emerald-800',
+        warn: 'bg-amber-600 text-white border-amber-700',
+        error: 'bg-red-700 text-white border-red-800',
+        info: 'bg-slate-800 text-white border-slate-900'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs sm:text-sm font-medium transition-all ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 4000);
+    }
+
+    function openConfirm(title, desc, onOk) {
+      const modal = document.getElementById('confirmModal');
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmDesc').textContent = desc;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      const btnCancel = document.getElementById('confirmCancel');
+      const btnOk = document.getElementById('confirmOk');
+      const close = () => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      };
+      btnCancel.onclick = close;
+      btnOk.onclick = () => { close(); onOk(); };
+    }
+
+    // Inisialisasi saat halaman dimuat
+    window.addEventListener('DOMContentLoaded', () => {
+      refreshAllRefUI();
+      renderSavedTable();
+      renderQuickExpenseTable();
+      renderAliasList();
+    });
+  </script>
+</body>
+</html>
